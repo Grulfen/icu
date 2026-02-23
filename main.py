@@ -1,7 +1,9 @@
 import requests
 import csv
-from datetime import datetime
-from typing import List, Dict, Any
+import click
+import os
+from datetime import datetime, date
+from typing import List, Dict, Any, Tuple, Optional
 from collections import defaultdict
 
 
@@ -201,6 +203,350 @@ def collect_all_data(year: int) -> List[Dict[str, Any]]:
     return all_records
 
 
+def read_existing_csv(filename: str) -> Optional[Tuple[int, int]]:
+    """Read existing CSV and return the latest (year, month) tuple."""
+    if not os.path.exists(filename):
+        return None
+
+    try:
+        latest_year = 0
+        latest_month = 0
+
+        with open(filename, "r", encoding="utf-8") as csvfile:
+            # Skip comment lines
+            for line in csvfile:
+                if not line.startswith("#"):
+                    break
+
+            # Reset file pointer and skip comments again
+            csvfile.seek(0)
+            lines = csvfile.readlines()
+            data_lines = [line for line in lines if not line.startswith("#")]
+
+            if len(data_lines) < 2:  # No data lines (only header or empty)
+                return None
+
+            reader = csv.DictReader(data_lines)
+            for row in reader:
+                try:
+                    year = int(row["year"])
+                    month = int(row["month"])
+                    if (year, month) > (latest_year, latest_month):
+                        latest_year = year
+                        latest_month = month
+                except (ValueError, KeyError):
+                    continue
+
+        return (latest_year, latest_month) if latest_year > 0 else None
+
+    except Exception as e:
+        print(f"Error reading existing CSV: {e}")
+        return None
+
+
+def calculate_missing_months(
+    latest_date: Optional[Tuple[int, int]], target_year: Optional[int] = None
+) -> List[Tuple[int, int]]:
+    """Calculate missing months from latest data to current date, accounting for data lag."""
+    current_date = date.today()
+    current_year = current_date.year
+    current_month = current_date.month
+
+    # Account for data lag - don't fetch the current month (it may be incomplete)
+    # Calculate the last month we should fetch (previous month)
+    if current_month == 1:
+        last_available_year = current_year - 1
+        last_available_month = 12
+    else:
+        last_available_year = current_year
+        last_available_month = current_month - 1
+
+    # If target_year is specified, use it but don't go beyond available data
+    if target_year:
+        if target_year > last_available_year:
+            # Future year - cap at last available
+            target_end_year = last_available_year
+            target_end_month = last_available_month
+        elif target_year == last_available_year:
+            # Same year - cap at last available month
+            target_end_year = target_year
+            target_end_month = min(12, last_available_month)
+        else:
+            # Past year - use full year
+            target_end_year = target_year
+            target_end_month = 12
+    else:
+        target_end_year = last_available_year
+        target_end_month = last_available_month
+
+    # If no existing data, fetch from start of target year or current year
+    if latest_date is None:
+        if target_year and target_year < last_available_year:
+            return [(target_year, month) for month in range(1, 13)]
+        elif target_year and target_year == last_available_year:
+            return [(target_year, month) for month in range(1, target_end_month + 1)]
+        else:
+            return [
+                (target_end_year, month) for month in range(1, target_end_month + 1)
+            ]
+
+    latest_year, latest_month = latest_date
+    missing_months = []
+
+    # Start from the month after the latest
+    start_year = latest_year
+    start_month = latest_month + 1
+
+    # Handle month overflow
+    if start_month > 12:
+        start_month = 1
+        start_year += 1
+
+    # Generate list of missing months up to last available month
+    current_year_month = start_year * 12 + start_month - 1
+    end_year_month = target_end_year * 12 + target_end_month - 1
+
+    for ym in range(current_year_month, end_year_month + 1):
+        year = ym // 12
+        month = ym % 12 + 1
+        missing_months.append((year, month))
+
+    return missing_months
+
+
+def validate_month_not_future(year: int, month: int) -> bool:
+    """Validate that the requested month is not in the future (accounting for data lag)."""
+    current_date = date.today()
+    current_year = current_date.year
+    current_month = current_date.month
+
+    # Account for data lag - don't allow current month
+    if current_month == 1:
+        last_available_year = current_year - 1
+        last_available_month = 12
+    else:
+        last_available_year = current_year
+        last_available_month = current_month - 1
+
+    requested_date = (year, month)
+    available_date = (last_available_year, last_available_month)
+
+    return requested_date <= available_date
+
+
+def is_data_all_zeros(records: List[Dict[str, Any]]) -> bool:
+    """Check if all data records contain only zero values (indicating missing/incomplete data)."""
+    if not records:
+        return True
+
+    # Check numeric fields that should have non-zero values if data exists
+    numeric_fields = [
+        "mortality_30day_pct",
+        "mortality_30day_count",
+        "care_time_days",
+        "invasive_vent_hours",
+        "noninvasive_vent_hours",
+        "crrt_hours",
+    ]
+
+    total_values = 0
+    zero_values = 0
+
+    for record in records:
+        for field in numeric_fields:
+            value = record.get(field, 0)
+            if isinstance(value, (int, float)):
+                total_values += 1
+                if value == 0.0 or value == 0:
+                    zero_values += 1
+
+    # Consider data "all zeros" if more than 95% of values are zero
+    if total_values == 0:
+        return True
+
+    zero_percentage = zero_values / total_values
+    return zero_percentage > 0.95
+
+
+def find_zero_months_to_refetch(
+    filename: str, months_to_check: List[Tuple[int, int]]
+) -> List[Tuple[int, int]]:
+    """Find months in the CSV that have all-zero data and should be refetched."""
+    if not os.path.exists(filename):
+        return []
+
+    refetch_months = []
+
+    try:
+        with open(filename, "r", encoding="utf-8") as csvfile:
+            lines = csvfile.readlines()
+            data_lines = [line for line in lines if not line.startswith("#")]
+
+            if len(data_lines) < 2:
+                return []
+
+            reader = csv.DictReader(data_lines)
+
+            for year, month in months_to_check:
+                # Get all records for this specific month
+                csvfile.seek(0)
+                lines = csvfile.readlines()
+                data_lines = [line for line in lines if not line.startswith("#")]
+                reader = csv.DictReader(data_lines)
+
+                month_records = []
+                for row in reader:
+                    try:
+                        if int(row["year"]) == year and int(row["month"]) == month:
+                            month_records.append(
+                                {
+                                    "mortality_30day_pct": float(
+                                        row["mortality_30day_pct"]
+                                    ),
+                                    "mortality_30day_count": int(
+                                        row["mortality_30day_count"]
+                                    ),
+                                    "care_time_days": float(row["care_time_days"]),
+                                    "invasive_vent_hours": float(
+                                        row["invasive_vent_hours"]
+                                    ),
+                                    "noninvasive_vent_hours": float(
+                                        row["noninvasive_vent_hours"]
+                                    ),
+                                    "crrt_hours": float(row["crrt_hours"]),
+                                }
+                            )
+                    except (ValueError, KeyError):
+                        continue
+
+                if month_records and is_data_all_zeros(month_records):
+                    refetch_months.append((year, month))
+
+    except Exception as e:
+        print(f"Error checking for zero data: {e}")
+        return []
+
+    return refetch_months
+
+
+def remove_duplicate_records(
+    filename: str, months_to_replace: List[Tuple[int, int]]
+) -> None:
+    """Remove existing records for specific months before adding new data."""
+    if not os.path.exists(filename) or not months_to_replace:
+        return
+
+    try:
+        # Read existing data
+        with open(filename, "r", encoding="utf-8") as csvfile:
+            lines = csvfile.readlines()
+
+        # Separate header/comments from data
+        header_lines = []
+        data_lines = []
+
+        for line in lines:
+            if line.startswith("#") or line.startswith("hospital,"):
+                header_lines.append(line)
+            else:
+                data_lines.append(line)
+
+        # Filter out records for months being replaced
+        months_to_remove = set(months_to_replace)
+        filtered_lines = []
+
+        if data_lines:
+            reader = csv.DictReader(data_lines)
+            fieldnames = reader.fieldnames
+
+            for row in reader:
+                try:
+                    year = int(row["year"])
+                    month = int(row["month"])
+                    if (year, month) not in months_to_remove:
+                        filtered_lines.append(row)
+                except (ValueError, KeyError):
+                    # Keep rows with invalid data
+                    filtered_lines.append(row)
+
+        # Write back the filtered data
+        with open(filename, "w", newline="", encoding="utf-8") as csvfile:
+            # Write headers/comments
+            for line in header_lines:
+                csvfile.write(line)
+
+            # Write filtered data
+            if filtered_lines and fieldnames:
+                writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+                for row in filtered_lines:
+                    writer.writerow(row)
+
+        print(
+            f"Removed existing records for months: {[f'{y}-{m:02d}' for y, m in months_to_replace]}"
+        )
+
+    except Exception as e:
+        print(f"Error removing duplicate records: {e}")
+
+
+def append_to_csv(filename: str, new_data: List[Dict[str, Any]]) -> None:
+    """Append new data to existing CSV file."""
+    if not new_data:
+        return
+
+    # Check if file exists and has data
+    file_exists = os.path.exists(filename)
+
+    fieldnames = [
+        "hospital",
+        "year",
+        "month",
+        "mortality_30day_pct",
+        "mortality_30day_count",
+        "care_time_days",
+        "invasive_vent_hours",
+        "noninvasive_vent_hours",
+        "crrt_hours",
+    ]
+
+    if file_exists:
+        # Append to existing file
+        with open(filename, "a", newline="", encoding="utf-8") as csvfile:
+            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+            for row in new_data:
+                writer.writerow(row)
+        print(f"Appended {len(new_data)} new records to {filename}")
+    else:
+        # Create new file with header
+        export_to_csv(new_data, filename)
+
+
+def collect_specific_months_data(
+    months_to_fetch: List[Tuple[int, int]],
+) -> List[Dict[str, Any]]:
+    """Collect data for specific months."""
+    all_records = []
+
+    for year, month in months_to_fetch:
+        month_data = fetch_month_data(year, month)
+
+        for hospital, metrics in month_data.items():
+            record = {
+                "hospital": hospital,
+                "year": year,
+                "month": month,
+                "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
+                "mortality_30day_count": metrics.get("mortality_30day_count", 0),
+                "care_time_days": metrics.get("care_time_days", 0.0),
+                "invasive_vent_hours": metrics.get("invasive_vent_hours", 0.0),
+                "noninvasive_vent_hours": metrics.get("noninvasive_vent_hours", 0.0),
+                "crrt_hours": metrics.get("crrt_hours", 0.0),
+            }
+            all_records.append(record)
+
+    return all_records
+
+
 def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
     """Export data to CSV in wide format."""
     if not data:
@@ -237,27 +583,202 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
     print(f"Data exported to {filename} ({len(data)} records)")
 
 
-def main():
-    year = 2025
-    output_file = "icu_data_wide.csv"
+@click.command()
+@click.option(
+    "--mode",
+    default="incremental",
+    type=click.Choice(["incremental", "full"]),
+    help="Data collection mode: incremental (default) or full refresh",
+)
+@click.option("--months", help="Comma-separated months to fetch (e.g., 1,2,3)")
+@click.option(
+    "--year", type=int, help="Specific year to fetch (defaults to current year)"
+)
+@click.option("--output", default="icu_data_wide.csv", help="Output CSV file")
+def main(mode, months, year, output):
+    """ICU Registry Data Collection Tool
 
-    print(f"Starting ICU data collection for {year}...")
-    print("This will make 60 API calls (12 months × 5 report types)")
+    Default behavior: Incrementally fetch missing data from latest CSV date to current date.
+    Use --mode=full to refresh all data.
+    """
 
-    data = collect_all_data(year)
+    # Parse specific months if provided
+    specific_months = None
+    if months:
+        try:
+            month_list = [int(m.strip()) for m in months.split(",")]
+            if not year:
+                year = date.today().year
 
-    if data:
-        export_to_csv(data, output_file)
-        print(f"Successfully exported {len(data)} records to {output_file}")
+            # Validate months are not in the future
+            valid_months = []
+            invalid_months = []
 
-        # Print summary statistics
-        hospitals = set(record["hospital"] for record in data)
-        months_per_hospital = len(data) // len(hospitals) if hospitals else 0
-        print(
-            f"Data collected for {len(hospitals)} hospitals across {months_per_hospital} months"
+            for month in month_list:
+                if 1 <= month <= 12:
+                    if validate_month_not_future(year, month):
+                        valid_months.append((year, month))
+                    else:
+                        invalid_months.append(f"{year}-{month:02d}")
+
+            if invalid_months:
+                click.echo(
+                    f"Warning: Skipping future months (accounting for data lag): {', '.join(invalid_months)}"
+                )
+
+            specific_months = valid_months
+            if not specific_months:
+                click.echo(
+                    "Error: No valid months to fetch (all months are in the future or invalid)."
+                )
+                return
+
+        except ValueError:
+            click.echo(
+                "Error: Invalid months format. Use comma-separated numbers (e.g., 1,2,3)"
+            )
+            return
+
+    # Handle different modes
+    if mode == "full":
+        # Full refresh mode
+        target_year = year if year else date.today().year
+        click.echo(f"Starting full data collection for {target_year}...")
+        click.echo("This will make 60 API calls (12 months × 5 report types)")
+
+        data = collect_all_data(target_year)
+
+        if data:
+            export_to_csv(data, output)
+            click.echo(f"Successfully exported {len(data)} records to {output}")
+        else:
+            click.echo("No data collected")
+
+    elif specific_months:
+        # Specific months mode
+        click.echo(
+            f"Fetching data for specific months: {[f'{y}-{m:02d}' for y, m in specific_months]}"
         )
+        click.echo(
+            f"This will make {len(specific_months) * 5} API calls ({len(specific_months)} months × 5 report types)"
+        )
+
+        data = collect_specific_months_data(specific_months)
+
+        if data:
+            append_to_csv(output, data)
+            click.echo(f"Successfully processed {len(data)} records")
+        else:
+            click.echo("No data collected")
+
     else:
-        print("No data collected")
+        # Incremental mode (default)
+        click.echo("Starting incremental data collection...")
+
+        # Read existing CSV to find latest date
+        latest_date = read_existing_csv(output)
+
+        if latest_date:
+            click.echo(f"Latest data found: {latest_date[0]}-{latest_date[1]:02d}")
+        else:
+            click.echo("No existing data found")
+
+        # Calculate missing months
+        missing_months = calculate_missing_months(latest_date, year)
+
+        # Check for months with all-zero data that need refetching
+        refetch_months = []
+        if latest_date and os.path.exists(output):
+            # Check the last few months for zero data
+            current_date = date.today()
+            # Check up to the last 3 months of data for zero values
+            months_to_check = []
+            for i in range(1, 4):  # Check last 3 months
+                check_year = latest_date[0]
+                check_month = latest_date[1] - i + 1
+
+                if check_month <= 0:
+                    check_month += 12
+                    check_year -= 1
+
+                months_to_check.append((check_year, check_month))
+
+            refetch_candidates = find_zero_months_to_refetch(output, months_to_check)
+            # Filter out future months from refetch candidates
+            refetch_months = [
+                (y, m) for y, m in refetch_candidates if validate_month_not_future(y, m)
+            ]
+
+            skipped_future = [
+                (y, m)
+                for y, m in refetch_candidates
+                if not validate_month_not_future(y, m)
+            ]
+            if skipped_future:
+                click.echo(
+                    f"Skipping zero-data refetch for future months: {[f'{y}-{m:02d}' for y, m in skipped_future]}"
+                )
+
+            if refetch_months:
+                click.echo(
+                    f"Found months with zero data to refetch: {[f'{y}-{m:02d}' for y, m in refetch_months]}"
+                )
+
+        # Combine missing months and refetch months
+        all_months_to_fetch = missing_months + refetch_months
+
+        # Remove duplicates while preserving order
+        seen = set()
+        unique_months = []
+        for month_tuple in all_months_to_fetch:
+            if month_tuple not in seen:
+                seen.add(month_tuple)
+                unique_months.append(month_tuple)
+
+        if not unique_months:
+            click.echo("No missing data - all up to date!")
+            return
+
+        new_months = [m for m in unique_months if m not in (refetch_months or [])]
+        refetch_count = len(refetch_months) if refetch_months else 0
+
+        if new_months:
+            click.echo(
+                f"New months to fetch: {[f'{y}-{m:02d}' for y, m in new_months]}"
+            )
+        if refetch_months:
+            click.echo(
+                f"Months to refetch (zero data): {[f'{y}-{m:02d}' for y, m in refetch_months]}"
+            )
+
+        click.echo(
+            f"This will make {len(unique_months) * 5} API calls ({len(unique_months)} months × 5 report types)"
+        )
+
+        # Fetch data
+        data = collect_specific_months_data(unique_months)
+
+        if data:
+            # For refetch months, we need to remove the old zero data first
+            if refetch_months:
+                click.echo("Removing existing zero-data records...")
+                remove_duplicate_records(output, refetch_months)
+
+            append_to_csv(output, data)
+            click.echo(f"Successfully processed {len(data)} records")
+
+            if refetch_count > 0:
+                click.echo(
+                    f"Refetched {refetch_count} months with previously zero data"
+                )
+
+            # Print summary statistics
+            hospitals = set(record["hospital"] for record in data)
+            click.echo(
+                f"Data collected for {len(hospitals)} hospitals across {len(unique_months)} months"
+            )
+        else:
+            click.echo("No data collected")
 
 
 if __name__ == "__main__":
