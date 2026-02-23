@@ -570,9 +570,7 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
 
         # Write metadata header
         csvfile.write("# ICU Registry Data Export - Hospital-level Monthly Data\n")
-        csvfile.write(f"# Generated on: {datetime.now().isoformat()}\n")
         csvfile.write("# Source: Swedish Intensive Care Registry\n")
-        csvfile.write(f"# Records: {len(data)}\n")
         csvfile.write("# Format: Wide table with hospital-level monthly metrics\n")
         csvfile.write("#\n")
 
