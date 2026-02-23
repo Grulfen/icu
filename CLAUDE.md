@@ -32,3 +32,8 @@ The interesting data is in .DetailedTable.Columns for headings and .DetailedTabl
 
 ## Environment
 This project is written in python and uses uv for managing the environment.
+
+## Linting
+`uv run ruff check .` for linting
+`uv run ty check .` for type checking
+`uvx black .` for formatting
