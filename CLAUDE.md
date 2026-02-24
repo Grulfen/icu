@@ -7,12 +7,12 @@ The different reports and their report names used in the api are:
   - `mort_mortalitet-30`
 - vårdtid på IVA
   - `prod_vardtid-sum`
-- tid i invasiv ventilation
-  - `atgA05-4`
-- tid i noninvasiv ventilation
-  - `atgA07-4`
+- tid i invasiv ventilation, medel
+  - `atgA05-5`
+- tid i noninvasiv ventilation, medel
+  - `atgA07-5`
 - tid i CRRT
-  - `atgD012-4`
+  - `atgD012-5`
 - återinläggning inom 72 timmar
   - tbd
 

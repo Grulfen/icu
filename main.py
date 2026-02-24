@@ -66,7 +66,7 @@ def parse_mortality_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 
 
 def parse_care_time_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """Parse care time data and return hospital -> metrics dict."""
+    """Parse care time average data and return hospital -> metrics dict."""
     if not data or "DetailedTable" not in data:
         return {}
 
@@ -77,20 +77,20 @@ def parse_care_time_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
             continue
 
         try:
-            total_days_str = row[2].replace(",", ".").replace("\u00a0", "")
-            total_days = float(total_days_str) if total_days_str else 0.0
+            avg_days_str = row[2].replace(",", ".").replace("\u00a0", "")
+            avg_days = float(avg_days_str) if avg_days_str else 0.0
 
-            results[hospital] = {"care_time_days": total_days}
+            results[hospital] = {"care_time_avg_days": avg_days}
         except (ValueError, IndexError):
             continue
 
     return results
 
 
-def parse_ventilation_data(
+def parse_average_data(
     data: Dict[str, Any], metric_name: str
 ) -> Dict[str, Dict[str, float]]:
-    """Parse ventilation data and return hospital -> metrics dict."""
+    """Parse average data and return hospital -> metrics dict."""
     if not data or "DetailedTable" not in data:
         return {}
 
@@ -101,11 +101,11 @@ def parse_ventilation_data(
             continue
 
         try:
-            # Column 3 is total duration for ventilation reports
-            total_hours_str = row[3].replace(",", ".").replace("\u00a0", "")
-            total_hours = float(total_hours_str) if total_hours_str else 0.0
+            # Column 3 is average duration for ventilation/treatment reports
+            avg_hours_str = row[3].replace(",", ".").replace("\u00a0", "")
+            avg_hours = float(avg_hours_str) if avg_hours_str else 0.0
 
-            results[hospital] = {metric_name: total_hours}
+            results[hospital] = {metric_name: avg_hours}
         except (ValueError, IndexError):
             continue
 
@@ -149,30 +149,30 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
         hospital_data[hospital].update(metrics)
 
     # Fetch care time data
-    care_time_response = fetch_report_data("prod_vardtid-sum", start_date, end_date)
+    care_time_response = fetch_report_data("prod_vardtid-medel", start_date, end_date)
     care_time_data = parse_care_time_data(care_time_response)
     for hospital, metrics in care_time_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch invasive ventilation data
-    invasive_vent_response = fetch_report_data("atgA05-4", start_date, end_date)
-    invasive_vent_data = parse_ventilation_data(
-        invasive_vent_response, "invasive_vent_hours"
+    invasive_vent_response = fetch_report_data("atgA05-5", start_date, end_date)
+    invasive_vent_data = parse_average_data(
+        invasive_vent_response, "invasive_vent_avg_hours"
     )
     for hospital, metrics in invasive_vent_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch non-invasive ventilation data
-    noninvasive_vent_response = fetch_report_data("atgA07-4", start_date, end_date)
-    noninvasive_vent_data = parse_ventilation_data(
-        noninvasive_vent_response, "noninvasive_vent_hours"
+    noninvasive_vent_response = fetch_report_data("atgA07-5", start_date, end_date)
+    noninvasive_vent_data = parse_average_data(
+        noninvasive_vent_response, "noninvasive_vent_avg_hours"
     )
     for hospital, metrics in noninvasive_vent_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch CRRT data
-    crrt_response = fetch_report_data("atgD012-4", start_date, end_date)
-    crrt_data = parse_ventilation_data(crrt_response, "crrt_hours")
+    crrt_response = fetch_report_data("atgD012-5", start_date, end_date)
+    crrt_data = parse_average_data(crrt_response, "crrt_avg_hours")
     for hospital, metrics in crrt_data.items():
         hospital_data[hospital].update(metrics)
 
@@ -193,10 +193,10 @@ def collect_all_data(year: int) -> List[Dict[str, Any]]:
                 "month": month,
                 "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
                 "mortality_30day_count": metrics.get("mortality_30day_count", 0),
-                "care_time_days": metrics.get("care_time_days", 0.0),
-                "invasive_vent_hours": metrics.get("invasive_vent_hours", 0.0),
-                "noninvasive_vent_hours": metrics.get("noninvasive_vent_hours", 0.0),
-                "crrt_hours": metrics.get("crrt_hours", 0.0),
+                "care_time_avg_days": metrics.get("care_time_avg_days", 0.0),
+                "invasive_vent_avg_hours": metrics.get("invasive_vent_avg_hours", 0.0),
+                "noninvasive_vent_avg_hours": metrics.get("noninvasive_vent_avg_hours", 0.0),
+                "crrt_avg_hours": metrics.get("crrt_avg_hours", 0.0),
             }
             all_records.append(record)
 
@@ -343,10 +343,10 @@ def is_data_all_zeros(records: List[Dict[str, Any]]) -> bool:
     numeric_fields = [
         "mortality_30day_pct",
         "mortality_30day_count",
-        "care_time_days",
-        "invasive_vent_hours",
-        "noninvasive_vent_hours",
-        "crrt_hours",
+        "care_time_avg_days",
+        "invasive_vent_avg_hours",
+        "noninvasive_vent_avg_hours",
+        "crrt_avg_hours",
     ]
 
     total_values = 0
@@ -406,14 +406,14 @@ def find_zero_months_to_refetch(
                                     "mortality_30day_count": int(
                                         row["mortality_30day_count"]
                                     ),
-                                    "care_time_days": float(row["care_time_days"]),
-                                    "invasive_vent_hours": float(
-                                        row["invasive_vent_hours"]
+                                    "care_time_avg_days": float(row["care_time_avg_days"]),
+                                    "invasive_vent_avg_hours": float(
+                                        row["invasive_vent_avg_hours"]
                                     ),
-                                    "noninvasive_vent_hours": float(
-                                        row["noninvasive_vent_hours"]
+                                    "noninvasive_vent_avg_hours": float(
+                                        row["noninvasive_vent_avg_hours"]
                                     ),
-                                    "crrt_hours": float(row["crrt_hours"]),
+                                    "crrt_avg_hours": float(row["crrt_avg_hours"]),
                                 }
                             )
                     except (ValueError, KeyError):
@@ -503,10 +503,10 @@ def append_to_csv(filename: str, new_data: List[Dict[str, Any]]) -> None:
         "month",
         "mortality_30day_pct",
         "mortality_30day_count",
-        "care_time_days",
-        "invasive_vent_hours",
-        "noninvasive_vent_hours",
-        "crrt_hours",
+        "care_time_avg_days",
+        "invasive_vent_avg_hours",
+        "noninvasive_vent_avg_hours",
+        "crrt_avg_hours",
     ]
 
     if file_exists:
@@ -537,10 +537,10 @@ def collect_specific_months_data(
                 "month": month,
                 "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
                 "mortality_30day_count": metrics.get("mortality_30day_count", 0),
-                "care_time_days": metrics.get("care_time_days", 0.0),
-                "invasive_vent_hours": metrics.get("invasive_vent_hours", 0.0),
-                "noninvasive_vent_hours": metrics.get("noninvasive_vent_hours", 0.0),
-                "crrt_hours": metrics.get("crrt_hours", 0.0),
+                "care_time_avg_days": metrics.get("care_time_avg_days", 0.0),
+                "invasive_vent_avg_hours": metrics.get("invasive_vent_avg_hours", 0.0),
+                "noninvasive_vent_avg_hours": metrics.get("noninvasive_vent_avg_hours", 0.0),
+                "crrt_avg_hours": metrics.get("crrt_avg_hours", 0.0),
             }
             all_records.append(record)
 
@@ -559,10 +559,10 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
         "month",
         "mortality_30day_pct",
         "mortality_30day_count",
-        "care_time_days",
-        "invasive_vent_hours",
-        "noninvasive_vent_hours",
-        "crrt_hours",
+        "care_time_avg_days",
+        "invasive_vent_avg_hours",
+        "noninvasive_vent_avg_hours",
+        "crrt_avg_hours",
     ]
 
     with open(filename, "w", newline="", encoding="utf-8") as csvfile:
@@ -571,7 +571,7 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
         # Write metadata header
         csvfile.write("# ICU Registry Data Export - Hospital-level Monthly Data\n")
         csvfile.write("# Source: Swedish Intensive Care Registry\n")
-        csvfile.write("# Format: Wide table with hospital-level monthly metrics\n")
+        csvfile.write("# Format: Wide table with hospital-level monthly metrics (averages)\n")
         csvfile.write("#\n")
 
         writer.writeheader()
