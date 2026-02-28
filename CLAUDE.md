@@ -3,18 +3,46 @@ This project will save intensive care data into a csv file to facilitate making 
 The data to save is different reports and data per month for different hospitals.
 
 The different reports and their report names used in the api are:
-- 30 dagars mortalitet
-  - `mort_mortalitet-30`
-- vårdtid på IVA
-  - `prod_vardtid-sum`
-- tid i invasiv ventilation, medel
-  - `atgA05-5`
-- tid i noninvasiv ventilation, medel
-  - `atgA07-5`
-- tid i CRRT
-  - `atgD012-5`
-- återinläggning inom 72 timmar
-  - tbd
+- 30 days mortality
+  - report name: `mort_mortalitet-30`
+  - intersting fields:
+    - % 30 dagar
+    - Antal avlidna
+- Time in ICU
+  - report name: `prod_vardtid-sum`
+  - intersting fields:
+    - Tot antal vtf (n)
+    - Summa (vårddygn)
+    - Medel (vd)
+    - SD (vd)
+    - Median (vd)
+    - p25
+    - p75
+    - Max (vd)
+- Time in invasive ventilation
+  - report-name: `atgA05-4`
+  - intersting fields:
+    - Antal vårdtillfällen
+    - Antal vtf. med åtg.
+    - Total duration åtg.
+- Time in non-invasive ventilation
+  - report-name: `atgA07-4`
+  - intersting fields:
+    - Antal vårdtillfällen
+    - Antal vtf. med åtg.
+    - Total duration åtg.
+- Time in CRRT
+  - report-name: `atgD012-5`
+  - intersting fields:
+    - Antal vårdtillfällen
+    - Antal vtf. med åtg.
+    - Total duration åtg.
+- Readmittance within 72 timmar
+  - report name: `kompl_aterin-index`
+  - intersting fields:
+    - Andel Åter-in i %
+    - Antal Åter-in
+    - Antal indexvtf
 
 
 To fetch the data curl can be used.

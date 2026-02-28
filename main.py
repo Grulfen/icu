@@ -2,7 +2,7 @@ import requests
 import csv
 import click
 import os
-from datetime import datetime, date
+from datetime import date
 from typing import List, Dict, Any, Tuple, Optional
 from collections import defaultdict
 
@@ -66,7 +66,7 @@ def parse_mortality_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 
 
 def parse_care_time_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """Parse care time average data and return hospital -> metrics dict."""
+    """Parse comprehensive ICU care time data and return hospital -> metrics dict."""
     if not data or "DetailedTable" not in data:
         return {}
 
@@ -77,10 +77,39 @@ def parse_care_time_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
             continue
 
         try:
-            avg_days_str = row[2].replace(",", ".").replace("\u00a0", "")
+            # Parse all ICU time fields from prod_vardtid-sum
+            total_admissions = int(row[1]) if row[1] else 0
+            total_care_days_str = row[2].replace(",", ".").replace("\u00a0", "")
+            total_care_days = float(total_care_days_str) if total_care_days_str else 0.0
+            
+            avg_days_str = row[3].replace(",", ".").replace("\u00a0", "")
             avg_days = float(avg_days_str) if avg_days_str else 0.0
+            
+            sd_days_str = row[4].replace(",", ".").replace("\u00a0", "")
+            sd_days = float(sd_days_str) if sd_days_str else 0.0
+            
+            median_days_str = row[5].replace(",", ".").replace("\u00a0", "")
+            median_days = float(median_days_str) if median_days_str else 0.0
+            
+            p25_days_str = row[6].replace(",", ".").replace("\u00a0", "")
+            p25_days = float(p25_days_str) if p25_days_str else 0.0
+            
+            p75_days_str = row[7].replace(",", ".").replace("\u00a0", "")
+            p75_days = float(p75_days_str) if p75_days_str else 0.0
+            
+            max_days_str = row[8].replace(",", ".").replace("\u00a0", "")
+            max_days = float(max_days_str) if max_days_str else 0.0
 
-            results[hospital] = {"care_time_avg_days": avg_days}
+            results[hospital] = {
+                "total_admissions": total_admissions,
+                "icu_total_care_days": total_care_days,
+                "icu_avg_days": avg_days,
+                "icu_sd_days": sd_days,
+                "icu_median_days": median_days,
+                "icu_p25_days": p25_days,
+                "icu_p75_days": p75_days,
+                "icu_max_days": max_days
+            }
         except (ValueError, IndexError):
             continue
 
@@ -106,6 +135,67 @@ def parse_average_data(
             avg_hours = float(avg_hours_str) if avg_hours_str else 0.0
 
             results[hospital] = {metric_name: avg_hours}
+        except (ValueError, IndexError):
+            continue
+
+    return results
+
+
+def parse_treatment_data(
+    data: Dict[str, Any], treatment_prefix: str
+) -> Dict[str, Dict[str, float]]:
+    """Parse treatment data (invasive/non-invasive vent, CRRT) and return hospital -> metrics dict."""
+    if not data or "DetailedTable" not in data:
+        return {}
+
+    results = {}
+    for row in data["DetailedTable"]["Rows"]:
+        hospital = row[0]
+        if hospital == "Sverige":  # Skip national summary
+            continue
+
+        try:
+            # Column 2: Antal vtf. med åtg. (Number with treatment)
+            with_treatment = int(row[2]) if row[2] else 0
+            
+            # Column 3: Total duration åtg. (Total duration)
+            total_duration_str = row[3].replace(",", ".").replace("\u00a0", "")
+            total_duration = float(total_duration_str) if total_duration_str else 0.0
+
+            results[hospital] = {
+                f"{treatment_prefix}_with_treatment": with_treatment,
+                f"{treatment_prefix}_total_duration": total_duration
+            }
+        except (ValueError, IndexError):
+            continue
+
+    return results
+
+
+def parse_readmission_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    """Parse readmission data and return hospital -> metrics dict."""
+    if not data or "DetailedTable" not in data:
+        return {}
+
+    results = {}
+    for row in data["DetailedTable"]["Rows"]:
+        hospital = row[0]
+        if hospital == "Sverige":  # Skip national summary
+            continue
+
+        try:
+            # Parse readmission fields from kompl_aterin-index
+            readmission_pct_str = row[1].replace(",", ".").replace("\u00a0", "")
+            readmission_pct = float(readmission_pct_str) if readmission_pct_str else 0.0
+            
+            readmission_count = int(row[2]) if row[2] else 0
+            index_admissions = int(row[3]) if row[3] else 0
+
+            results[hospital] = {
+                "readmission_72h_pct": readmission_pct,
+                "readmission_72h_count": readmission_count,
+                "readmission_72h_index_admissions": index_admissions
+            }
         except (ValueError, IndexError):
             continue
 
@@ -149,31 +239,33 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
         hospital_data[hospital].update(metrics)
 
     # Fetch care time data
-    care_time_response = fetch_report_data("prod_vardtid-medel", start_date, end_date)
+    care_time_response = fetch_report_data("prod_vardtid-sum", start_date, end_date)
     care_time_data = parse_care_time_data(care_time_response)
     for hospital, metrics in care_time_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch invasive ventilation data
-    invasive_vent_response = fetch_report_data("atgA05-5", start_date, end_date)
-    invasive_vent_data = parse_average_data(
-        invasive_vent_response, "invasive_vent_avg_hours"
-    )
+    invasive_vent_response = fetch_report_data("atgA05-4", start_date, end_date)
+    invasive_vent_data = parse_treatment_data(invasive_vent_response, "invasive_vent")
     for hospital, metrics in invasive_vent_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch non-invasive ventilation data
-    noninvasive_vent_response = fetch_report_data("atgA07-5", start_date, end_date)
-    noninvasive_vent_data = parse_average_data(
-        noninvasive_vent_response, "noninvasive_vent_avg_hours"
-    )
+    noninvasive_vent_response = fetch_report_data("atgA07-4", start_date, end_date)
+    noninvasive_vent_data = parse_treatment_data(noninvasive_vent_response, "noninvasive_vent")
     for hospital, metrics in noninvasive_vent_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch CRRT data
     crrt_response = fetch_report_data("atgD012-5", start_date, end_date)
-    crrt_data = parse_average_data(crrt_response, "crrt_avg_hours")
+    crrt_data = parse_treatment_data(crrt_response, "crrt")
     for hospital, metrics in crrt_data.items():
+        hospital_data[hospital].update(metrics)
+
+    # Fetch readmission data
+    readmission_response = fetch_report_data("kompl_aterin-index", start_date, end_date)
+    readmission_data = parse_readmission_data(readmission_response)
+    for hospital, metrics in readmission_data.items():
         hospital_data[hospital].update(metrics)
 
     return dict(hospital_data)
@@ -191,12 +283,31 @@ def collect_all_data(year: int) -> List[Dict[str, Any]]:
                 "hospital": hospital,
                 "year": year,
                 "month": month,
+                # Mortality fields
                 "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
                 "mortality_30day_count": metrics.get("mortality_30day_count", 0),
-                "care_time_avg_days": metrics.get("care_time_avg_days", 0.0),
-                "invasive_vent_avg_hours": metrics.get("invasive_vent_avg_hours", 0.0),
-                "noninvasive_vent_avg_hours": metrics.get("noninvasive_vent_avg_hours", 0.0),
-                "crrt_avg_hours": metrics.get("crrt_avg_hours", 0.0),
+                # ICU time fields
+                "total_admissions": metrics.get("total_admissions", 0),
+                "icu_total_care_days": metrics.get("icu_total_care_days", 0.0),
+                "icu_avg_days": metrics.get("icu_avg_days", 0.0),
+                "icu_sd_days": metrics.get("icu_sd_days", 0.0),
+                "icu_median_days": metrics.get("icu_median_days", 0.0),
+                "icu_p25_days": metrics.get("icu_p25_days", 0.0),
+                "icu_p75_days": metrics.get("icu_p75_days", 0.0),
+                "icu_max_days": metrics.get("icu_max_days", 0.0),
+                # Invasive ventilation fields
+                "invasive_vent_with_treatment": metrics.get("invasive_vent_with_treatment", 0),
+                "invasive_vent_total_duration": metrics.get("invasive_vent_total_duration", 0.0),
+                # Non-invasive ventilation fields
+                "noninvasive_vent_with_treatment": metrics.get("noninvasive_vent_with_treatment", 0),
+                "noninvasive_vent_total_duration": metrics.get("noninvasive_vent_total_duration", 0.0),
+                # CRRT fields
+                "crrt_with_treatment": metrics.get("crrt_with_treatment", 0),
+                "crrt_total_duration": metrics.get("crrt_total_duration", 0.0),
+                # Readmission fields
+                "readmission_72h_pct": metrics.get("readmission_72h_pct", 0.0),
+                "readmission_72h_count": metrics.get("readmission_72h_count", 0),
+                "readmission_72h_index_admissions": metrics.get("readmission_72h_index_admissions", 0),
             }
             all_records.append(record)
 
@@ -347,6 +458,7 @@ def is_data_all_zeros(records: List[Dict[str, Any]]) -> bool:
         "invasive_vent_avg_hours",
         "noninvasive_vent_avg_hours",
         "crrt_avg_hours",
+        "readmission_72h_pct",
     ]
 
     total_values = 0
@@ -499,14 +611,33 @@ def append_to_csv(filename: str, new_data: List[Dict[str, Any]]) -> None:
 
     fieldnames = [
         "hospital",
-        "year",
+        "year", 
         "month",
+        # Mortality fields
         "mortality_30day_pct",
         "mortality_30day_count",
-        "care_time_avg_days",
-        "invasive_vent_avg_hours",
-        "noninvasive_vent_avg_hours",
-        "crrt_avg_hours",
+        # ICU time fields
+        "total_admissions",
+        "icu_total_care_days",
+        "icu_avg_days",
+        "icu_sd_days",
+        "icu_median_days",
+        "icu_p25_days",
+        "icu_p75_days",
+        "icu_max_days",
+        # Invasive ventilation fields
+        "invasive_vent_with_treatment",
+        "invasive_vent_total_duration",
+        # Non-invasive ventilation fields
+        "noninvasive_vent_with_treatment",
+        "noninvasive_vent_total_duration",
+        # CRRT fields
+        "crrt_with_treatment",
+        "crrt_total_duration",
+        # Readmission fields
+        "readmission_72h_pct",
+        "readmission_72h_count",
+        "readmission_72h_index_admissions",
     ]
 
     if file_exists:
@@ -535,12 +666,31 @@ def collect_specific_months_data(
                 "hospital": hospital,
                 "year": year,
                 "month": month,
+                # Mortality fields
                 "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
                 "mortality_30day_count": metrics.get("mortality_30day_count", 0),
-                "care_time_avg_days": metrics.get("care_time_avg_days", 0.0),
-                "invasive_vent_avg_hours": metrics.get("invasive_vent_avg_hours", 0.0),
-                "noninvasive_vent_avg_hours": metrics.get("noninvasive_vent_avg_hours", 0.0),
-                "crrt_avg_hours": metrics.get("crrt_avg_hours", 0.0),
+                # ICU time fields
+                "total_admissions": metrics.get("total_admissions", 0),
+                "icu_total_care_days": metrics.get("icu_total_care_days", 0.0),
+                "icu_avg_days": metrics.get("icu_avg_days", 0.0),
+                "icu_sd_days": metrics.get("icu_sd_days", 0.0),
+                "icu_median_days": metrics.get("icu_median_days", 0.0),
+                "icu_p25_days": metrics.get("icu_p25_days", 0.0),
+                "icu_p75_days": metrics.get("icu_p75_days", 0.0),
+                "icu_max_days": metrics.get("icu_max_days", 0.0),
+                # Invasive ventilation fields
+                "invasive_vent_with_treatment": metrics.get("invasive_vent_with_treatment", 0),
+                "invasive_vent_total_duration": metrics.get("invasive_vent_total_duration", 0.0),
+                # Non-invasive ventilation fields
+                "noninvasive_vent_with_treatment": metrics.get("noninvasive_vent_with_treatment", 0),
+                "noninvasive_vent_total_duration": metrics.get("noninvasive_vent_total_duration", 0.0),
+                # CRRT fields
+                "crrt_with_treatment": metrics.get("crrt_with_treatment", 0),
+                "crrt_total_duration": metrics.get("crrt_total_duration", 0.0),
+                # Readmission fields
+                "readmission_72h_pct": metrics.get("readmission_72h_pct", 0.0),
+                "readmission_72h_count": metrics.get("readmission_72h_count", 0),
+                "readmission_72h_index_admissions": metrics.get("readmission_72h_index_admissions", 0),
             }
             all_records.append(record)
 
@@ -555,14 +705,33 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
 
     fieldnames = [
         "hospital",
-        "year",
+        "year", 
         "month",
+        # Mortality fields
         "mortality_30day_pct",
         "mortality_30day_count",
-        "care_time_avg_days",
-        "invasive_vent_avg_hours",
-        "noninvasive_vent_avg_hours",
-        "crrt_avg_hours",
+        # ICU time fields
+        "total_admissions",
+        "icu_total_care_days",
+        "icu_avg_days",
+        "icu_sd_days",
+        "icu_median_days",
+        "icu_p25_days",
+        "icu_p75_days",
+        "icu_max_days",
+        # Invasive ventilation fields
+        "invasive_vent_with_treatment",
+        "invasive_vent_total_duration",
+        # Non-invasive ventilation fields
+        "noninvasive_vent_with_treatment",
+        "noninvasive_vent_total_duration",
+        # CRRT fields
+        "crrt_with_treatment",
+        "crrt_total_duration",
+        # Readmission fields
+        "readmission_72h_pct",
+        "readmission_72h_count",
+        "readmission_72h_index_admissions",
     ]
 
     with open(filename, "w", newline="", encoding="utf-8") as csvfile:
@@ -571,7 +740,7 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
         # Write metadata header
         csvfile.write("# ICU Registry Data Export - Hospital-level Monthly Data\n")
         csvfile.write("# Source: Swedish Intensive Care Registry\n")
-        csvfile.write("# Format: Wide table with hospital-level monthly metrics (averages)\n")
+        csvfile.write("# Format: Wide table with comprehensive hospital-level monthly metrics\n")
         csvfile.write("#\n")
 
         writer.writeheader()
@@ -642,7 +811,7 @@ def main(mode, months, year, output):
         # Full refresh mode
         target_year = year if year else date.today().year
         click.echo(f"Starting full data collection for {target_year}...")
-        click.echo("This will make 60 API calls (12 months × 5 report types)")
+        click.echo("This will make 72 API calls (12 months × 6 report types)")
 
         data = collect_all_data(target_year)
 
@@ -658,7 +827,7 @@ def main(mode, months, year, output):
             f"Fetching data for specific months: {[f'{y}-{m:02d}' for y, m in specific_months]}"
         )
         click.echo(
-            f"This will make {len(specific_months) * 5} API calls ({len(specific_months)} months × 5 report types)"
+            f"This will make {len(specific_months) * 6} API calls ({len(specific_months)} months × 6 report types)"
         )
 
         data = collect_specific_months_data(specific_months)
@@ -688,7 +857,6 @@ def main(mode, months, year, output):
         refetch_months = []
         if latest_date and os.path.exists(output):
             # Check the last few months for zero data
-            current_date = date.today()
             # Check up to the last 3 months of data for zero values
             months_to_check = []
             for i in range(1, 4):  # Check last 3 months
@@ -750,7 +918,7 @@ def main(mode, months, year, output):
             )
 
         click.echo(
-            f"This will make {len(unique_months) * 5} API calls ({len(unique_months)} months × 5 report types)"
+            f"This will make {len(unique_months) * 6} API calls ({len(unique_months)} months × 6 report types)"
         )
 
         # Fetch data
