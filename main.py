@@ -798,14 +798,6 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
     with open(filename, "w", newline="", encoding="utf-8") as csvfile:
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
 
-        # Write metadata header
-        csvfile.write("# ICU Registry Data Export - Hospital-level Monthly Data\n")
-        csvfile.write("# Source: Swedish Intensive Care Registry\n")
-        csvfile.write(
-            "# Format: Wide table with comprehensive hospital-level monthly metrics\n"
-        )
-        csvfile.write("#\n")
-
         writer.writeheader()
         for row in data:
             writer.writerow(row)
