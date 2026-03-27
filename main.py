@@ -278,6 +278,10 @@ def collect_all_data(year: int) -> List[Dict[str, Any]]:
     all_records = []
 
     for month in range(1, 13):
+        # Skip future months (accounting for data lag)
+        if not validate_month_not_future(year, month):
+            continue
+
         month_data = fetch_month_data(year, month)
 
         for hospital, metrics in month_data.items():
@@ -812,7 +816,12 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
     type=click.Choice(["incremental", "full"]),
     help="Data collection mode: incremental (default) or full refresh",
 )
-@click.option("--month", type=int, multiple=True, help="Months to fetch (e.g., --month 1 --month 2 --month 3)")
+@click.option(
+    "--month",
+    type=int,
+    multiple=True,
+    help="Months to fetch (e.g., --month 1 --month 2 --month 3)",
+)
 @click.option(
     "--year", type=int, help="Specific year to fetch (defaults to current year)"
 )
@@ -860,8 +869,21 @@ def main(mode: str, month: tuple[int, ...], year: int, output: str):
     if mode == "full":
         # Full refresh mode
         target_year = year if year else date.today().year
+
+        # Calculate how many valid months we have
+        valid_months = []
+        for month in range(1, 13):
+            if validate_month_not_future(target_year, month):
+                valid_months.append(month)
+
         click.echo(f"Starting full data collection for {target_year}...")
-        click.echo("This will make 72 API calls (12 months × 6 report types)")
+        if valid_months:
+            click.echo(
+                f"This will make {len(valid_months) * 6} API calls ({len(valid_months)} months × 6 report types)"
+            )
+        else:
+            click.echo("No valid months to fetch (all months are in the future)")
+            return
 
         data = collect_all_data(target_year)
 
