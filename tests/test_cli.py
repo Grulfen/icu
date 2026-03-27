@@ -7,7 +7,7 @@ import responses
 from click.testing import CliRunner
 from pathlib import Path
 from unittest.mock import patch, Mock
-from main import main
+from main import main, YearMonth
 
 
 @pytest.fixture
@@ -186,7 +186,7 @@ class TestCLIWithMockedData:
                 )
 
         assert result.exit_code == 0
-        mock_collect.assert_called_once_with([(2024, 1), (2024, 2)])
+        mock_collect.assert_called_once_with([YearMonth(2024, 1), YearMonth(2024, 2)])
 
     def test_cli_incremental_mode_with_existing_data(self, runner, tmp_path):
         """Test CLI in incremental mode with existing data."""
@@ -199,7 +199,7 @@ class TestCLIWithMockedData:
 
         with patch("main.calculate_missing_months") as mock_calc:
             with patch("main.collect_specific_months_data") as mock_collect:
-                mock_calc.return_value = [(2024, 2)]
+                mock_calc.return_value = [YearMonth(2024, 2)]
                 mock_collect.return_value = [
                     {"hospital": "Test", "year": 2024, "month": 2}
                 ]
@@ -210,7 +210,7 @@ class TestCLIWithMockedData:
 
         assert result.exit_code == 0
         mock_calc.assert_called_once()
-        mock_collect.assert_called_once_with([(2024, 2)])
+        mock_collect.assert_called_once_with([YearMonth(2024, 2)])
 
 
 class TestCLIErrorHandling:

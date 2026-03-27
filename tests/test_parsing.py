@@ -10,6 +10,7 @@ from main import (
     parse_readmission_data,
     calculate_missing_months,
     validate_month_not_future,
+    YearMonth,
 )
 from datetime import date
 from unittest.mock import patch
@@ -155,11 +156,11 @@ class TestDateCalculations:
         mock_date.today.return_value = date(2024, 3, 15)
 
         # Test with latest date in January
-        latest_date = (2024, 1)
+        latest_date = YearMonth(2024, 1)
         result = calculate_missing_months(latest_date, None, "test.csv")
 
         # Should return February (March is current month, accounting for lag)
-        assert result == [(2024, 2)]
+        assert result == [YearMonth(2024, 2)]
 
     @patch("main.date")
     def test_calculate_missing_months_no_existing_data(self, mock_date):
@@ -169,7 +170,7 @@ class TestDateCalculations:
         result = calculate_missing_months(None, None, "test.csv")
 
         # Should return January and February
-        assert result == [(2024, 1), (2024, 2)]
+        assert result == [YearMonth(2024, 1), YearMonth(2024, 2)]
 
     @patch("main.date")
     def test_validate_month_not_future(self, mock_date):

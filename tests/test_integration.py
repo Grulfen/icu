@@ -11,6 +11,7 @@ from main import (
     append_to_csv,
     collect_specific_months_data,
     get_existing_months_for_year,
+    YearMonth,
 )
 
 
@@ -144,7 +145,7 @@ class TestCSVOperations:
             writer.writerow(["Hospital B", "2024", "2"])
 
         result = read_existing_csv(str(csv_file))
-        assert result == (2024, 2)
+        assert result == YearMonth(2024, 2)
 
     def test_read_existing_csv_nonexistent_file(self, tmp_path):
         """Test reading non-existent CSV returns None."""
@@ -231,7 +232,7 @@ class TestAPIIntegration:
         )  # kompl_aterin-index
 
         # Test data collection
-        result = collect_specific_months_data([(2024, 1)])
+        result = collect_specific_months_data([YearMonth(2024, 1)])
 
         # Verify we got data
         assert len(result) > 0
