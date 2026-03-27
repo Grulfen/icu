@@ -18,16 +18,15 @@ Usage: icu [OPTIONS]
   ICU Registry Data Collection Tool
 
   Default behavior: Incrementally fetch missing data from latest CSV date to
-  current date. Use --mode=full to refresh all data.
+  current date. Use --from/--to to specify a range. Use --overwrite to
+  re-fetch existing months.
 
 Options:
-  --mode [incremental|full]  Data collection mode: incremental (default) or
-                             full refresh
-  --month INTEGER            Months to fetch (e.g., --month 1 --month 2
-                             --month 3)
-  --year INTEGER             Specific year to fetch (defaults to current year)
-  --output TEXT              Output CSV file
-  --help                     Show this message and exit.
+  --from TEXT       Start month (YYYY-MM)
+  --to TEXT         End month (YYYY-MM)
+  --overwrite       Re-fetch months that already exist in the CSV
+  --output PATH     Output CSV file
+  --help            Show this message and exit.
 ```
 
 ### Examples
@@ -39,14 +38,11 @@ uvx --from git+https://github.com/Grulfen/icu.git icu --help
 # Collect all missing data up to current date (default)
 uvx --from git+https://github.com/Grulfen/icu.git icu
 
-# Collect data for specific year
-uvx --from git+https://github.com/Grulfen/icu.git icu --year 2024
+# Collect data for a specific range
+uvx --from git+https://github.com/Grulfen/icu.git icu --from 2024-01 --to 2024-06
 
-# Collect data for specific months
-uvx --from git+https://github.com/Grulfen/icu.git icu --year 2024 --month 1 --month 3 --month 6
-
-# Full refresh of all data
-uvx --from git+https://github.com/Grulfen/icu.git icu --mode full
+# Re-fetch existing months in range
+uvx --from git+https://github.com/Grulfen/icu.git icu --from 2024-01 --to 2024-03 --overwrite
 
 # Custom output file
 uvx --from git+https://github.com/Grulfen/icu.git icu --output my_data.csv

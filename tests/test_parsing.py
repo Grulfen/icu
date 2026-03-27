@@ -8,8 +8,8 @@ from main import (
     parse_care_time_data,
     parse_treatment_data,
     parse_readmission_data,
-    calculate_missing_months,
-    validate_month_not_future,
+    last_available_month,
+    yearmonth_range,
     YearMonth,
 )
 from datetime import date
@@ -127,65 +127,47 @@ class TestDateCalculations:
     """Test date-related calculations."""
 
     @patch("main.date")
-    def test_validate_month_not_future_skips_future_year(self, mock_date):
-        """Test that validate_month_not_future skips months in a future year."""
-        from main import validate_month_not_future
-
-        # Mock current date to March 2024
+    def test_last_available_month(self, mock_date):
+        """Test last_available_month accounts for data lag."""
         mock_date.today.return_value = date(2024, 3, 15)
-
-        # In March 2024, no months of 2026 should be valid
-        valid = [m for m in range(1, 13) if validate_month_not_future(2026, m)]
-        assert len(valid) == 0
+        assert last_available_month() == YearMonth(2024, 2)
 
     @patch("main.date")
-    def test_validate_month_not_future_partial_year(self, mock_date):
-        """Test that validate_month_not_future works correctly for partial years."""
-        from main import validate_month_not_future
+    def test_last_available_month_january(self, mock_date):
+        """Test last_available_month wraps around year boundary."""
+        mock_date.today.return_value = date(2024, 1, 15)
+        assert last_available_month() == YearMonth(2023, 12)
 
-        # Mock current date to March 2024
-        mock_date.today.return_value = date(2024, 3, 15)
+    def test_yearmonth_range(self):
+        """Test generating a range of YearMonths."""
+        result = yearmonth_range(YearMonth(2024, 11), YearMonth(2025, 2))
+        assert result == [
+            YearMonth(2024, 11),
+            YearMonth(2024, 12),
+            YearMonth(2025, 1),
+            YearMonth(2025, 2),
+        ]
 
-        # For current year, should only allow Jan and Feb (March is current month, accounting for lag)
-        valid = [m for m in range(1, 13) if validate_month_not_future(2024, m)]
-        assert len(valid) == 2
+    def test_yearmonth_range_single(self):
+        """Test range with same start and end."""
+        result = yearmonth_range(YearMonth(2024, 3), YearMonth(2024, 3))
+        assert result == [YearMonth(2024, 3)]
 
-    @patch("main.date")
-    def test_calculate_missing_months_basic(self, mock_date):
-        """Test basic missing months calculation."""
-        mock_date.today.return_value = date(2024, 3, 15)
+    def test_yearmonth_range_empty(self):
+        """Test range where start > end returns empty."""
+        result = yearmonth_range(YearMonth(2024, 5), YearMonth(2024, 3))
+        assert result == []
 
-        # Test with latest date in January
-        latest_date = YearMonth(2024, 1)
-        result = calculate_missing_months(latest_date, None, "test.csv")
+    def test_yearmonth_ordering(self):
+        """Test YearMonth comparison."""
+        assert YearMonth(2024, 1) < YearMonth(2024, 2)
+        assert YearMonth(2023, 12) < YearMonth(2024, 1)
+        assert YearMonth(2024, 6) == YearMonth(2024, 6)
 
-        # Should return February (March is current month, accounting for lag)
-        assert result == [YearMonth(2024, 2)]
-
-    @patch("main.date")
-    def test_calculate_missing_months_no_existing_data(self, mock_date):
-        """Test missing months when no existing data."""
-        mock_date.today.return_value = date(2024, 3, 15)
-
-        result = calculate_missing_months(None, None, "test.csv")
-
-        # Should return January and February
-        assert result == [YearMonth(2024, 1), YearMonth(2024, 2)]
-
-    @patch("main.date")
-    def test_validate_month_not_future(self, mock_date):
-        """Test month validation against current date."""
-        mock_date.today.return_value = date(2024, 3, 15)
-
-        # Past months should be valid
-        assert validate_month_not_future(2024, 1)
-        assert validate_month_not_future(2024, 2)
-        assert validate_month_not_future(2023, 12)
-
-        # Current and future months should be invalid (due to data lag)
-        assert not validate_month_not_future(2024, 3)
-        assert not validate_month_not_future(2024, 4)
-        assert not validate_month_not_future(2025, 1)
+    def test_yearmonth_next(self):
+        """Test YearMonth.next()."""
+        assert YearMonth(2024, 3).next() == YearMonth(2024, 4)
+        assert YearMonth(2024, 12).next() == YearMonth(2025, 1)
 
 
 class TestReadmissionDataParsing:
