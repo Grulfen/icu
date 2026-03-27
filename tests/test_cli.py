@@ -38,7 +38,7 @@ class TestCLIBasics:
     def test_cli_invalid_month(self, runner):
         """Test CLI with invalid month."""
         result = runner.invoke(main, ["--month", "13", "--year", "2024"])
-        assert "Month 13 is not valid" in result.output
+        assert "No valid months to fetch" in result.output
 
     def test_cli_month_validation(self, runner):
         """Test month validation with current date."""
@@ -48,12 +48,9 @@ class TestCLIBasics:
             mock_date.today.return_value.year = 2024
             mock_date.today.return_value.month = 3
 
-            # Future month should be rejected
+            # Future month should be filtered out
             result = runner.invoke(main, ["--month", "4", "--year", "2024"])
-            assert (
-                "Warning: Skipping future months" in result.output
-                or result.exit_code != 0
-            )
+            assert "No valid months to fetch" in result.output
 
 
 class TestCLIWithMockedData:
@@ -245,3 +242,100 @@ class TestCLIErrorHandling:
 
         # Should handle file permission error
         assert result.exit_code != 0 or "Error" in result.output
+
+
+class TestCLIFullModeWithMonthFlag:
+    """Test CLI full mode with month flag combination."""
+
+    def test_full_mode_with_month_flag_should_work(self, runner, tmp_path):
+        """Test that mode=full with --month flag works correctly."""
+        output_file = tmp_path / "full_month_test.csv"
+
+        with patch("main.collect_specific_months_data") as mock_collect:
+            mock_collect.return_value = [
+                {
+                    "hospital": "Test Hospital",
+                    "year": 2024,
+                    "month": 1,
+                    "mortality_30day_pct": 15.5,
+                    "mortality_30day_count": 8,
+                    "total_admissions": 0,
+                    "icu_total_care_days": 0.0,
+                    "icu_avg_days": 0.0,
+                    "icu_sd_days": 0.0,
+                    "icu_median_days": 0.0,
+                    "icu_p25_days": 0.0,
+                    "icu_p75_days": 0.0,
+                    "icu_max_days": 0.0,
+                    "invasive_vent_with_treatment": 0,
+                    "invasive_vent_total_duration": 0.0,
+                    "noninvasive_vent_with_treatment": 0,
+                    "noninvasive_vent_total_duration": 0.0,
+                    "crrt_with_treatment": 0,
+                    "crrt_total_duration": 0.0,
+                    "readmission_72h_pct": 0.0,
+                    "readmission_72h_count": 0,
+                    "readmission_72h_index_admissions": 0,
+                }
+            ]
+
+            with patch("main.date") as mock_date:
+                mock_date.today.return_value = Mock()
+                mock_date.today.return_value.year = 2024
+                mock_date.today.return_value.month = 3
+
+                result = runner.invoke(
+                    main,
+                    [
+                        "--mode",
+                        "full",
+                        "--month",
+                        "1",
+                        "--year",
+                        "2024",
+                        "--output",
+                        str(output_file),
+                    ],
+                )
+
+        # Should succeed and collect only January data
+        assert result.exit_code == 0, f"Command failed with: {result.output}"
+        assert "Fetching:" in result.output
+        mock_collect.assert_called_once_with([YearMonth(2024, 1)])
+        assert output_file.exists()
+
+    def test_full_mode_with_multiple_month_flags_should_work(self, runner, tmp_path):
+        """Test that mode=full with multiple --month flags works correctly."""
+        output_file = tmp_path / "full_multi_month_test.csv"
+
+        with patch("main.collect_specific_months_data") as mock_collect:
+            mock_collect.return_value = []
+
+            with patch("main.date") as mock_date:
+                mock_date.today.return_value = Mock()
+                mock_date.today.return_value.year = 2024
+                mock_date.today.return_value.month = 5
+
+                result = runner.invoke(
+                    main,
+                    [
+                        "--mode",
+                        "full",
+                        "--month",
+                        "1",
+                        "--month",
+                        "2",
+                        "--month",
+                        "3",
+                        "--year",
+                        "2024",
+                        "--output",
+                        str(output_file),
+                    ],
+                )
+
+        # Should succeed and collect data for Jan, Feb, Mar
+        assert result.exit_code == 0, f"Command failed with: {result.output}"
+        mock_collect.assert_called_once_with(
+            [YearMonth(2024, 1), YearMonth(2024, 2), YearMonth(2024, 3)]
+        )

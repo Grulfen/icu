@@ -784,52 +784,33 @@ def determine_months_to_fetch(
     refetch_months: list[YearMonth] = []
     months_to_fetch: list[YearMonth] = []
 
+    # Start with basic month and year determination
+    months = list(month) if month else list(range(1, 13))
+    year = year or date.today().year
+
+    # Create initial list of YearMonth objects, filtering out invalid months
+    to_fetch = [YearMonth(year, m) for m in months if 1 <= m <= 12]
+
+    # Filter out future months (accounting for data lag)
+    to_fetch = [ym for ym in to_fetch if validate_month_not_future(ym.year, ym.month)]
+
+    if not to_fetch:
+        click.echo("No valid months to fetch")
+        return None
+
+    # Apply mode and month-specific behavior
     if mode == "full":
         overwrite = True
-        target_year = year if year else date.today().year
-        months_to_fetch = [
-            YearMonth(target_year, m)
-            for m in range(1, 13)
-            if validate_month_not_future(target_year, m)
-        ]
-        if not months_to_fetch:
-            click.echo("No valid months to fetch (all months are in the future)")
-            return None
-        click.echo(f"Starting full data collection for {target_year}...")
-
-    elif month:
-        # Specific months provided via --month
-        if not year:
-            year = date.today().year
-
-        valid_months: list[YearMonth] = []
-        invalid_months = []
-        for m in month:
-            if 1 <= m <= 12:
-                if validate_month_not_future(year, m):
-                    valid_months.append(YearMonth(year, m))
-                else:
-                    invalid_months.append(f"{year}-{m:02d}")
-            else:
-                click.echo(f"Error: Month {m} is not valid (must be 1-12)")
-                return None
-
-        if invalid_months:
-            click.echo(
-                f"Warning: Skipping future months (accounting for data lag): {', '.join(invalid_months)}"
-            )
-
-        if not valid_months:
-            click.echo(
-                "Error: No valid months to fetch (all months are in the future or invalid)."
-            )
-            return None
-
-        months_to_fetch = valid_months
+        months_to_fetch = to_fetch
         click.echo(
-            f"Fetching data for specific months: {[f'{ym.year}-{ym.month:02d}' for ym in months_to_fetch]}"
+            f"Fetching: {[f'{ym.year}-{ym.month:02d}' for ym in months_to_fetch]}"
         )
-
+    elif month:
+        # Specific months provided in incremental mode
+        months_to_fetch = to_fetch
+        click.echo(
+            f"Fetching: {[f'{ym.year}-{ym.month:02d}' for ym in months_to_fetch]}"
+        )
     else:
         # Incremental mode (default)
         click.echo("Starting incremental data collection...")
