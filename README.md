@@ -59,7 +59,7 @@ The tool collects monthly hospital-level data including:
 - **30-day mortality rates** - Percentage and absolute numbers
 - **ICU stay duration** - Average, median, percentiles, and totals
 - **Invasive ventilation** - Usage counts and total duration
-- **Non-invasive ventilation** - Usage counts and total duration  
+- **Non-invasive ventilation** - Usage counts and total duration
 - **CRRT (dialysis)** - Usage counts and total duration
 - **Readmission rates** - 72-hour readmission statistics
 
