@@ -11,5 +11,12 @@ dependencies = [
     "ty>=0.0.18",
 ]
 
+[dependency-groups]
+test = [
+    "pytest>=8.0.0",
+    "pytest-mock>=3.12.0",
+    "responses>=0.24.0",
+]
+
 [project.scripts]
 icu = "main:main"
