@@ -401,8 +401,8 @@ def get_existing_months_for_year(filename: str, year: int) -> set[int]:
 
 def calculate_missing_months(
     latest_date: Optional[Tuple[int, int]],
-    target_year: Optional[int] = None,
-    filename: str = "icu_data_comprehensive.csv",
+    target_year: Optional[int],
+    filename: str,
 ) -> List[Tuple[int, int]]:
     """Calculate missing months from latest data to current date, accounting for data lag."""
     current_date = date.today()
@@ -820,12 +820,12 @@ def export_to_csv(data: List[Dict[str, Any]], filename: str) -> None:
     type=click.Choice(["incremental", "full"]),
     help="Data collection mode: incremental (default) or full refresh",
 )
-@click.option("--months", help="Comma-separated months to fetch (e.g., 1,2,3)")
+@click.option("--month", type=int, multiple=True, help="Months to fetch (e.g., --month 1 --month 2 --month 3)")
 @click.option(
     "--year", type=int, help="Specific year to fetch (defaults to current year)"
 )
-@click.option("--output", default="icu_data_comprehensive.csv", help="Output CSV file")
-def main(mode, months, year, output):
+@click.option("--output", default="icu.csv", help="Output CSV file")
+def main(mode: str, month: tuple[int, ...], year: int, output: str):
     """ICU Registry Data Collection Tool
 
     Default behavior: Incrementally fetch missing data from latest CSV date to current date.
@@ -834,38 +834,33 @@ def main(mode, months, year, output):
 
     # Parse specific months if provided
     specific_months = None
-    if months:
-        try:
-            month_list = [int(m.strip()) for m in months.split(",")]
-            if not year:
-                year = date.today().year
+    if month:
+        if not year:
+            year = date.today().year
 
-            # Validate months are not in the future
-            valid_months = []
-            invalid_months = []
+        # Validate months are not in the future
+        valid_months = []
+        invalid_months = []
 
-            for month in month_list:
-                if 1 <= month <= 12:
-                    if validate_month_not_future(year, month):
-                        valid_months.append((year, month))
-                    else:
-                        invalid_months.append(f"{year}-{month:02d}")
-
-            if invalid_months:
-                click.echo(
-                    f"Warning: Skipping future months (accounting for data lag): {', '.join(invalid_months)}"
-                )
-
-            specific_months = valid_months
-            if not specific_months:
-                click.echo(
-                    "Error: No valid months to fetch (all months are in the future or invalid)."
-                )
+        for m in month:
+            if 1 <= m <= 12:
+                if validate_month_not_future(year, m):
+                    valid_months.append((year, m))
+                else:
+                    invalid_months.append(f"{year}-{m:02d}")
+            else:
+                click.echo(f"Error: Month {m} is not valid (must be 1-12)")
                 return
 
-        except ValueError:
+        if invalid_months:
             click.echo(
-                "Error: Invalid months format. Use comma-separated numbers (e.g., 1,2,3)"
+                f"Warning: Skipping future months (accounting for data lag): {', '.join(invalid_months)}"
+            )
+
+        specific_months = valid_months
+        if not specific_months:
+            click.echo(
+                "Error: No valid months to fetch (all months are in the future or invalid)."
             )
             return
 
