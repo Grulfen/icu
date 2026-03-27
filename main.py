@@ -788,8 +788,8 @@ def determine_months_to_fetch(
     months = list(month) if month else list(range(1, 13))
     year = year or date.today().year
 
-    # Create initial list of YearMonth objects, filtering out invalid months
-    to_fetch = [YearMonth(year, m) for m in months if 1 <= m <= 12]
+    # Create initial list of YearMonth objects
+    to_fetch = [YearMonth(year, m) for m in months]
 
     # Filter out future months (accounting for data lag)
     to_fetch = [ym for ym in to_fetch if validate_month_not_future(ym.year, ym.month)]
@@ -888,7 +888,7 @@ def determine_months_to_fetch(
 )
 @click.option(
     "--month",
-    type=int,
+    type=click.IntRange(min=1, max=12),
     multiple=True,
     help="Months to fetch (e.g., --month 1 --month 2 --month 3)",
 )

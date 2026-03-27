@@ -38,7 +38,7 @@ class TestCLIBasics:
     def test_cli_invalid_month(self, runner):
         """Test CLI with invalid month."""
         result = runner.invoke(main, ["--month", "13", "--year", "2024"])
-        assert "No valid months to fetch" in result.output
+        assert "13 is not in the range 1<=x<=12" in result.output
 
     def test_cli_month_validation(self, runner):
         """Test month validation with current date."""
