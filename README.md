@@ -7,7 +7,7 @@ A tool to collect and export intensive care data from the Swedish Intensive Care
 Install and run directly from GitHub using uvx:
 
 ```bash
-uvx --from git+https://gitlab.com/grulfen/icu.git icu
+uvx --from git+https://github.com/Grulfen/icu.git icu
 ```
 
 ## Usage
@@ -34,22 +34,22 @@ Options:
 
 ```bash
 # Show help
-uvx --from git+https://gitlab.com/grulfen/icu.git icu --help
+uvx --from git+https://github.com/Grulfen/icu.git icu --help
 
 # Collect all missing data up to current date (default)
-uvx --from git+https://gitlab.com/grulfen/icu.git icu
+uvx --from git+https://github.com/Grulfen/icu.git icu
 
 # Collect data for specific year
-uvx --from git+https://gitlab.com/grulfen/icu.git icu --year 2024
+uvx --from git+https://github.com/Grulfen/icu.git icu --year 2024
 
 # Collect data for specific months
-uvx --from git+https://gitlab.com/grulfen/icu.git icu --year 2024 --month 1 --month 3 --month 6
+uvx --from git+https://github.com/Grulfen/icu.git icu --year 2024 --month 1 --month 3 --month 6
 
 # Full refresh of all data
-uvx --from git+https://gitlab.com/grulfen/icu.git icu --mode full
+uvx --from git+https://github.com/Grulfen/icu.git icu --mode full
 
 # Custom output file
-uvx --from git+https://gitlab.com/grulfen/icu.git icu --output my_data.csv
+uvx --from git+https://github.com/Grulfen/icu.git icu --output my_data.csv
 ```
 
 ## Data Collected
