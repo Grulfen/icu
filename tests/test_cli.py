@@ -164,7 +164,7 @@ class TestCLIWithMockedData:
         """Test CLI in full mode when no existing data."""
         output_file = tmp_path / "full_mode_test.csv"
 
-        with patch("main.collect_all_data") as mock_collect:
+        with patch("main.collect_specific_months_data") as mock_collect:
             mock_collect.return_value = [
                 {
                     "hospital": "Test",
@@ -186,7 +186,7 @@ class TestCLIWithMockedData:
                 )
 
         assert result.exit_code == 0
-        mock_collect.assert_called_once_with(2024)
+        mock_collect.assert_called_once_with([(2024, 1), (2024, 2)])
 
     def test_cli_incremental_mode_with_existing_data(self, runner, tmp_path):
         """Test CLI in incremental mode with existing data."""

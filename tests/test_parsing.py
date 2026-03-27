@@ -126,41 +126,28 @@ class TestDateCalculations:
     """Test date-related calculations."""
 
     @patch("main.date")
-    def test_collect_all_data_skips_future_months(self, mock_date):
-        """Test that collect_all_data skips future months."""
-        from main import collect_all_data
+    def test_validate_month_not_future_skips_future_year(self, mock_date):
+        """Test that validate_month_not_future skips months in a future year."""
+        from main import validate_month_not_future
 
         # Mock current date to March 2024
         mock_date.today.return_value = date(2024, 3, 15)
 
-        # Mock fetch_month_data to track which months are called
-        with patch("main.fetch_month_data") as mock_fetch:
-            mock_fetch.return_value = {"Hospital A": {"mortality_30day_pct": 10.0}}
-
-            # Test with future year
-            collect_all_data(2026)
-
-            # Should only call fetch_month_data for valid months (accounting for data lag)
-            # In March 2024, no months of 2026 should be valid
-            assert mock_fetch.call_count == 0
+        # In March 2024, no months of 2026 should be valid
+        valid = [m for m in range(1, 13) if validate_month_not_future(2026, m)]
+        assert len(valid) == 0
 
     @patch("main.date")
-    def test_collect_all_data_partial_year(self, mock_date):
-        """Test that collect_all_data works correctly for partial years."""
-        from main import collect_all_data
+    def test_validate_month_not_future_partial_year(self, mock_date):
+        """Test that validate_month_not_future works correctly for partial years."""
+        from main import validate_month_not_future
 
         # Mock current date to March 2024
         mock_date.today.return_value = date(2024, 3, 15)
 
-        # Mock fetch_month_data to track which months are called
-        with patch("main.fetch_month_data") as mock_fetch:
-            mock_fetch.return_value = {"Hospital A": {"mortality_30day_pct": 10.0}}
-
-            # Test with current year - should only fetch Jan and Feb (March is current month, accounting for lag)
-            collect_all_data(2024)
-
-            # Should call fetch_month_data for 2 valid months (Jan, Feb)
-            assert mock_fetch.call_count == 2
+        # For current year, should only allow Jan and Feb (March is current month, accounting for lag)
+        valid = [m for m in range(1, 13) if validate_month_not_future(2024, m)]
+        assert len(valid) == 2
 
     @patch("main.date")
     def test_calculate_missing_months_basic(self, mock_date):
