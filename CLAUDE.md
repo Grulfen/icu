@@ -5,12 +5,12 @@ The data to save is different reports and data per month for different hospitals
 The different reports and their report names used in the api are:
 - 30 days mortality
   - report name: `mort_mortalitet-30`
-  - intersting fields:
+  - interesting fields:
     - % 30 dagar
     - Antal avlidna
 - Time in ICU
   - report name: `prod_vardtid-sum`
-  - intersting fields:
+  - interesting fields:
     - Tot antal vtf (n)
     - Summa (vårddygn)
     - Medel (vd)
@@ -21,25 +21,73 @@ The different reports and their report names used in the api are:
     - Max (vd)
 - Time in invasive ventilation
   - report-name: `atgA05-4`
-  - intersting fields:
+  - interesting fields:
     - Antal vårdtillfällen
     - Antal vtf. med åtg.
     - Total duration åtg.
+- Average duration of invasive ventilation
+  - report-name: `atgA05-5`
+  - fields:
+    - Avdelning
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
+    - Täckningsgrad
+  - interesting fields:
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
 - Time in non-invasive ventilation
   - report-name: `atgA07-4`
-  - intersting fields:
+  - fields:
+    - Avdelning
     - Antal vårdtillfällen
     - Antal vtf. med åtg.
     - Total duration åtg.
+    - Täckningsgrad
+  - interesting fields:
+    - Antal vårdtillfällen
+    - Antal vtf. med åtg.
+    - Total duration åtg.
+- Average duration of non-invasive ventilation
+  - report-name: `atgA07-5`
+  - fields:
+    - Avdelning
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
+    - Täckningsgrad
+  - interesting fields:
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
 - Time in CRRT
-  - report-name: `atgD012-5`
-  - intersting fields:
+  - report-name: `atgD012-4`
+  - fields:
+    - Avdelning
+    - Antal vårdtillfällen
+    - Antal vtf. av åtg.
+    - Total duration åtg.
+    - Täckningsgrad
+  - interesting fields:
     - Antal vårdtillfällen
     - Antal vtf. med åtg.
     - Total duration åtg.
-- Readmittance within 72 timmar
+- Average duration of CRRT
+  - report-name: `atgD012-5`
+  - fields:
+    - Avdelning
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
+    - Täckningsgrad
+  - interesting fields:
+    - Antal vårdtillfällen
+    - Antal förekomster av åtg.
+    - Medelduration åtg.
+- Readmittance within 72 hours
   - report name: `kompl_aterin-index`
-  - intersting fields:
+  - interesting fields:
     - Andel Åter-in i %
     - Antal Åter-in
     - Antal indexvtf
