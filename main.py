@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import date
 from typing import List, Dict, Any, Optional
 from collections import defaultdict
+from tqdm import tqdm
 
 
 @dataclass(frozen=True, order=True)
@@ -301,7 +302,9 @@ REPORTS: List[Report] = [
 ]
 
 
-def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
+def fetch_month_data(
+    year: int, month: int, pbar: Optional["tqdm[Any]"] = None
+) -> Dict[str, Dict[str, float]]:
     """Fetch all report data for a specific month and return combined hospital data."""
     start_date = f"{year}-{month:02d}-01"
 
@@ -326,13 +329,13 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
 
         end_date = f"{year}-{month:02d}-{last_day}"
 
-    print(f"Fetching data for {year}-{month:02d} ({start_date} to {end_date})")
-
     hospital_data: Dict[str, Dict[str, Any]] = defaultdict(dict)
     for report in REPORTS:
         response = fetch_report_data(report.report_name, start_date, end_date)
         for hospital, metrics in parse_report_data(response, report.fields).items():
             hospital_data[hospital].update(metrics)
+        if pbar is not None:
+            pbar.update(1)
 
     return dict(hospital_data)
 
@@ -586,20 +589,23 @@ def collect_specific_months_data(
     """Collect data for specific months."""
     all_records = []
 
-    for ym in months_to_fetch:
-        year, month = ym.year, ym.month
-        month_data = fetch_month_data(year, month)
+    total_calls = len(months_to_fetch) * len(REPORTS)
+    with tqdm(total=total_calls, unit="call") as pbar:
+        for ym in months_to_fetch:
+            year, month = ym.year, ym.month
+            pbar.set_description(f"{ym}")
+            month_data = fetch_month_data(year, month, pbar)
 
-        for hospital, metrics in month_data.items():
-            record: Dict[str, Any] = {
-                "hospital": hospital,
-                "year": year,
-                "month": month,
-            }
-            for report in REPORTS:
-                for f, default in report.field_defaults.items():
-                    record[f] = metrics.get(f, default)
-            all_records.append(record)
+            for hospital, metrics in month_data.items():
+                record: Dict[str, Any] = {
+                    "hospital": hospital,
+                    "year": year,
+                    "month": month,
+                }
+                for report in REPORTS:
+                    for f, default in report.field_defaults.items():
+                        record[f] = metrics.get(f, default)
+                all_records.append(record)
 
     return all_records
 
@@ -735,10 +741,6 @@ def main(
     months_to_fetch = determine_months_to_fetch(from_month, to_month, overwrite, output)
     if not months_to_fetch:
         return
-
-    click.echo(
-        f"This will make {len(months_to_fetch) * len(REPORTS)} API calls ({len(months_to_fetch)} months × {len(REPORTS)} report types)"
-    )
 
     data = collect_specific_months_data(months_to_fetch)
 
