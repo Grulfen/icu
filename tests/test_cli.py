@@ -74,6 +74,9 @@ class TestCLIWithMockedData:
         responses.add(responses.POST, api_url, json=treatment_response)
         responses.add(responses.POST, api_url, json=treatment_response)
         responses.add(responses.POST, api_url, json=treatment_response)
+        responses.add(responses.POST, api_url, json=treatment_response)
+        responses.add(responses.POST, api_url, json=treatment_response)
+        responses.add(responses.POST, api_url, json=treatment_response)
 
         readmission_response = {
             "DetailedTable": {"Rows": [["Hospital A", "5.2", "12", "230"]]}
@@ -110,8 +113,8 @@ class TestCLIWithMockedData:
         api_url = "https://portal.icuregswe.org/utdata/api/reports/generateHighChart"
         simple_response = {"DetailedTable": {"Rows": [["Hospital A", "10", "5", "50"]]}}
 
-        # 6 endpoints x 2 months
-        for _ in range(12):
+        # 9 endpoints x 2 months
+        for _ in range(18):
             responses.add(responses.POST, api_url, json=simple_response)
 
         output_file = tmp_path / "multi_month_test.csv"

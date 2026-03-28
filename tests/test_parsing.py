@@ -7,6 +7,7 @@ from main import (
     parse_mortality_data,
     parse_care_time_data,
     parse_treatment_data,
+    parse_treatment_occurrence_data,
     parse_readmission_data,
     last_available_month,
     yearmonth_range,
@@ -121,6 +122,41 @@ class TestTreatmentDataParsing:
         assert result["Hospital A"]["invasive_vent_total_duration"] == 150.5
         assert result["Hospital B"]["invasive_vent_with_treatment"] == 15
         assert result["Hospital B"]["invasive_vent_total_duration"] == 75.2
+
+    def test_parse_treatment_occurrence_data_basic(self):
+        """Test treatment occurrence data parsing with mock data."""
+        mock_response = {
+            "DetailedTable": {
+                "Rows": [
+                    ["Hospital A", "221", "83", "68,4", "100"],
+                    ["Hospital B", "116", "21", "27,9", "100"],
+                ]
+            }
+        }
+
+        result = parse_treatment_occurrence_data(mock_response, "invasive_vent")
+
+        assert len(result) == 2
+        assert result["Hospital A"]["invasive_vent_occurrences"] == 83
+        assert result["Hospital A"]["invasive_vent_avg_duration"] == 68.4
+        assert result["Hospital B"]["invasive_vent_occurrences"] == 21
+        assert result["Hospital B"]["invasive_vent_avg_duration"] == 27.9
+
+    def test_parse_treatment_occurrence_data_skips_sverige(self):
+        """Test that Sverige (national summary) is skipped."""
+        mock_response = {
+            "DetailedTable": {
+                "Rows": [
+                    ["Sverige", "1000", "200", "50,0", "100"],
+                    ["Hospital A", "221", "83", "68,4", "100"],
+                ]
+            }
+        }
+
+        result = parse_treatment_occurrence_data(mock_response, "crrt")
+
+        assert len(result) == 1
+        assert "Sverige" not in result
 
 
 class TestDateCalculations:

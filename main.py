@@ -56,7 +56,6 @@ def last_available_month() -> YearMonth:
     return YearMonth(today.year, today.month - 1)
 
 
-
 def fetch_report_data(
     report_name: str, start_date: str, stop_date: str, grouping: str = "Avdelning"
 ) -> Dict[str, Any]:
@@ -222,6 +221,37 @@ def parse_treatment_data(
     return results
 
 
+def parse_treatment_occurrence_data(
+    data: Dict[str, Any], treatment_prefix: str
+) -> Dict[str, Dict[str, Any]]:
+    """Parse treatment occurrence data (-5 reports) returning occurrence count and avg duration."""
+    if not data or "DetailedTable" not in data:
+        return {}
+
+    results = {}
+    for row in data["DetailedTable"]["Rows"]:
+        hospital = row[0]
+        if hospital == "Sverige":
+            continue
+
+        try:
+            # Column 2: Antal förekomster av åtg. (Number of treatment occurrences)
+            occurrences = int(row[2]) if row[2] else 0
+
+            # Column 3: Medelduration åtg. (Average duration per occurrence)
+            avg_duration_str = row[3].replace(",", ".").replace("\u00a0", "")
+            avg_duration = float(avg_duration_str) if avg_duration_str else 0.0
+
+            results[hospital] = {
+                f"{treatment_prefix}_occurrences": occurrences,
+                f"{treatment_prefix}_avg_duration": avg_duration,
+            }
+        except (ValueError, IndexError):
+            continue
+
+    return results
+
+
 def parse_readmission_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     """Parse readmission data and return hospital -> metrics dict."""
     if not data or "DetailedTable" not in data:
@@ -312,6 +342,28 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
     crrt_response = fetch_report_data("atgD012-4", start_date, end_date)
     crrt_data = parse_treatment_data(crrt_response, "crrt")
     for hospital, metrics in crrt_data.items():
+        hospital_data[hospital].update(metrics)
+
+    # Fetch invasive ventilation occurrence data
+    invasive_vent_occ_response = fetch_report_data("atgA05-5", start_date, end_date)
+    invasive_vent_occ_data = parse_treatment_occurrence_data(
+        invasive_vent_occ_response, "invasive_vent"
+    )
+    for hospital, metrics in invasive_vent_occ_data.items():
+        hospital_data[hospital].update(metrics)
+
+    # Fetch non-invasive ventilation occurrence data
+    noninvasive_vent_occ_response = fetch_report_data("atgA07-5", start_date, end_date)
+    noninvasive_vent_occ_data = parse_treatment_occurrence_data(
+        noninvasive_vent_occ_response, "noninvasive_vent"
+    )
+    for hospital, metrics in noninvasive_vent_occ_data.items():
+        hospital_data[hospital].update(metrics)
+
+    # Fetch CRRT occurrence data
+    crrt_occ_response = fetch_report_data("atgD012-5", start_date, end_date)
+    crrt_occ_data = parse_treatment_occurrence_data(crrt_occ_response, "crrt")
+    for hospital, metrics in crrt_occ_data.items():
         hospital_data[hospital].update(metrics)
 
     # Fetch readmission data
@@ -481,7 +533,9 @@ def find_zero_months_to_refetch(
     return refetch_months
 
 
-def remove_duplicate_records(filename: Path, months_to_replace: List[YearMonth]) -> None:
+def remove_duplicate_records(
+    filename: Path, months_to_replace: List[YearMonth]
+) -> None:
     """Remove existing records for specific months before adding new data."""
     if not filename.exists() or not months_to_replace:
         return
@@ -567,12 +621,18 @@ def append_to_csv(filename: Path, new_data: List[Dict[str, Any]]) -> None:
         # Invasive ventilation fields
         "invasive_vent_with_treatment",
         "invasive_vent_total_duration",
+        "invasive_vent_occurrences",
+        "invasive_vent_avg_duration",
         # Non-invasive ventilation fields
         "noninvasive_vent_with_treatment",
         "noninvasive_vent_total_duration",
+        "noninvasive_vent_occurrences",
+        "noninvasive_vent_avg_duration",
         # CRRT fields
         "crrt_with_treatment",
         "crrt_total_duration",
+        "crrt_occurrences",
+        "crrt_avg_duration",
         # Readmission fields
         "readmission_72h_pct",
         "readmission_72h_count",
@@ -635,6 +695,21 @@ def collect_specific_months_data(
                 # CRRT fields
                 "crrt_with_treatment": metrics.get("crrt_with_treatment", 0),
                 "crrt_total_duration": metrics.get("crrt_total_duration", 0.0),
+                # Treatment occurrence fields
+                "invasive_vent_occurrences": metrics.get(
+                    "invasive_vent_occurrences", 0
+                ),
+                "invasive_vent_avg_duration": metrics.get(
+                    "invasive_vent_avg_duration", 0.0
+                ),
+                "noninvasive_vent_occurrences": metrics.get(
+                    "noninvasive_vent_occurrences", 0
+                ),
+                "noninvasive_vent_avg_duration": metrics.get(
+                    "noninvasive_vent_avg_duration", 0.0
+                ),
+                "crrt_occurrences": metrics.get("crrt_occurrences", 0),
+                "crrt_avg_duration": metrics.get("crrt_avg_duration", 0.0),
                 # Readmission fields
                 "readmission_72h_pct": metrics.get("readmission_72h_pct", 0.0),
                 "readmission_72h_count": metrics.get("readmission_72h_count", 0),
@@ -672,12 +747,18 @@ def export_to_csv(data: List[Dict[str, Any]], filename: Path) -> None:
         # Invasive ventilation fields
         "invasive_vent_with_treatment",
         "invasive_vent_total_duration",
+        "invasive_vent_occurrences",
+        "invasive_vent_avg_duration",
         # Non-invasive ventilation fields
         "noninvasive_vent_with_treatment",
         "noninvasive_vent_total_duration",
+        "noninvasive_vent_occurrences",
+        "noninvasive_vent_avg_duration",
         # CRRT fields
         "crrt_with_treatment",
         "crrt_total_duration",
+        "crrt_occurrences",
+        "crrt_avg_duration",
         # Readmission fields
         "readmission_72h_pct",
         "readmission_72h_count",
@@ -771,7 +852,12 @@ def determine_months_to_fetch(
 @click.option(
     "--overwrite", is_flag=True, help="Re-fetch months that already exist in the CSV"
 )
-@click.option("--output", default="icu.csv", type=click.Path(path_type=Path), help="Output CSV file")
+@click.option(
+    "--output",
+    default="icu.csv",
+    type=click.Path(path_type=Path),
+    help="Output CSV file",
+)
 def main(
     from_month: YearMonth | None,
     to_month: YearMonth | None,
@@ -782,6 +868,47 @@ def main(
 
     Default behavior: Incrementally fetch missing data from latest CSV date to current date.
     Use --from/--to to specify a range. Use --overwrite to re-fetch existing months.
+
+    \b
+    CSV fields emitted:
+      hospital, year, month
+
+    \b
+      mortality_30day_pct      30-day mortality rate (%)
+      mortality_30day_count    Deaths within 30 days
+
+    \b
+      total_admissions         Total ICU admissions
+      icu_total_care_days      Sum of all ICU care days
+      icu_avg_days             Mean ICU stay (days)
+      icu_sd_days              Std dev of ICU stay
+      icu_median_days          Median ICU stay
+      icu_p25_days             25th percentile of ICU stay
+      icu_p75_days             75th percentile of ICU stay
+      icu_max_days             Longest ICU stay
+
+    \b
+      invasive_vent_with_treatment  Patients with invasive ventilation
+      invasive_vent_total_duration  Total hours across all patients
+      invasive_vent_occurrences     Number of ventilation episodes
+      invasive_vent_avg_duration    Mean hours per episode
+
+    \b
+      noninvasive_vent_with_treatment  Patients with non-invasive ventilation
+      noninvasive_vent_total_duration  Total hours across all patients
+      noninvasive_vent_occurrences     Number of ventilation episodes
+      noninvasive_vent_avg_duration    Mean hours per episode
+
+    \b
+      crrt_with_treatment   Patients who received CRRT
+      crrt_total_duration   Total CRRT hours across all patients
+      crrt_occurrences      Number of CRRT episodes
+      crrt_avg_duration     Mean hours per episode
+
+    \b
+      readmission_72h_pct               72-hour readmission rate (%)
+      readmission_72h_count             Readmissions within 72 hours
+      readmission_72h_index_admissions  Index admissions
     """
 
     months_to_fetch = determine_months_to_fetch(from_month, to_month, overwrite, output)
@@ -789,7 +916,7 @@ def main(
         return
 
     click.echo(
-        f"This will make {len(months_to_fetch) * 6} API calls ({len(months_to_fetch)} months × 6 report types)"
+        f"This will make {len(months_to_fetch) * 9} API calls ({len(months_to_fetch)} months × 9 report types)"
     )
 
     data = collect_specific_months_data(months_to_fetch)
