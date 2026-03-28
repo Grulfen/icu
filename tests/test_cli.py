@@ -68,19 +68,45 @@ class TestCLIWithMockedData:
         responses.add(responses.POST, api_url, json=mortality_data)
         responses.add(responses.POST, api_url, json=care_time_data)
 
-        treatment_response = {
-            "DetailedTable": {"Rows": [["Hospital A", "50", "25", "150.5"]]}
+        treatment_4_response = {
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal vtf. med åtg.",
+                    "Total duration åtg.",
+                ],
+                "Rows": [["Hospital A", "50", "25", "150.5"]],
+            }
         }
-        responses.add(responses.POST, api_url, json=treatment_response)
-        responses.add(responses.POST, api_url, json=treatment_response)
-        responses.add(responses.POST, api_url, json=treatment_response)
-        responses.add(responses.POST, api_url, json=treatment_response)
-        responses.add(responses.POST, api_url, json=treatment_response)
-        responses.add(responses.POST, api_url, json=treatment_response)
-
+        treatment_5_response = {
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal förekomster av åtg.",
+                    "Medelduration åtg.",
+                ],
+                "Rows": [["Hospital A", "50", "30", "68,4"]],
+            }
+        }
         readmission_response = {
-            "DetailedTable": {"Rows": [["Hospital A", "5.2", "12", "230"]]}
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Andel Åter-in i %",
+                    "Antal Åter-in",
+                    "Antal indexvtf",
+                ],
+                "Rows": [["Hospital A", "5.2", "12", "230"]],
+            }
         }
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgA05-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgA05-5
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgA07-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgA07-5
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgD012-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgD012-5
         responses.add(responses.POST, api_url, json=readmission_response)
 
         output_file = tmp_path / "cli_test.csv"
@@ -111,7 +137,12 @@ class TestCLIWithMockedData:
     def test_cli_multiple_months(self, runner, tmp_path):
         """Test CLI with a range spanning multiple months."""
         api_url = "https://portal.icuregswe.org/utdata/api/reports/generateHighChart"
-        simple_response = {"DetailedTable": {"Rows": [["Hospital A", "10", "5", "50"]]}}
+        simple_response = {
+            "DetailedTable": {
+                "Columns": ["Avdelning", "% 30 dagar", "Antal avlidna"],
+                "Rows": [["Hospital A", "10,0", "5"]],
+            }
+        }
 
         # 9 endpoints x 2 months
         for _ in range(18):

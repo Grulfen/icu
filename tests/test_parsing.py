@@ -4,14 +4,11 @@ import json
 import pytest
 from pathlib import Path
 from main import (
-    parse_mortality_data,
-    parse_care_time_data,
-    parse_treatment_data,
-    parse_treatment_occurrence_data,
-    parse_readmission_data,
+    parse_report_data,
     last_available_month,
     yearmonth_range,
     YearMonth,
+    REPORTS,
 )
 from datetime import date
 from unittest.mock import patch
@@ -37,37 +34,68 @@ def care_time_response(fixtures_dir):
         return json.load(f)
 
 
+MORTALITY_FIELDS = next(
+    r.fields for r in REPORTS if r.report_name == "mort_mortalitet-30"
+)
+CARE_TIME_FIELDS = next(
+    r.fields for r in REPORTS if r.report_name == "prod_vardtid-sum"
+)
+INVASIVE_VENT_FIELDS = next(r.fields for r in REPORTS if r.report_name == "atgA05-4")
+INVASIVE_VENT_OCC_FIELDS = next(
+    r.fields for r in REPORTS if r.report_name == "atgA05-5"
+)
+READMISSION_FIELDS = next(
+    r.fields for r in REPORTS if r.report_name == "kompl_aterin-index"
+)
+
+
 class TestMortalityDataParsing:
     """Test mortality data parsing."""
 
     def test_parse_mortality_data_with_real_response(self, mortality_response):
         """Test parsing with real API response."""
-        result = parse_mortality_data(mortality_response)
+        result = parse_report_data(mortality_response, MORTALITY_FIELDS)
 
-        # Check that we got data
         assert isinstance(result, dict)
         assert len(result) > 0
 
-        # Check structure of first hospital
         first_hospital = next(iter(result.values()))
         assert "mortality_30day_pct" in first_hospital
         assert "mortality_30day_count" in first_hospital
 
-        # Check data types
         assert isinstance(first_hospital["mortality_30day_pct"], float)
         assert isinstance(first_hospital["mortality_30day_count"], int)
 
     def test_parse_mortality_data_empty_response(self):
-        """Test parsing with empty response."""
-        empty_response = {"DetailedTable": {"Columns": [], "Rows": []}}
-        result = parse_mortality_data(empty_response)
+        """Test parsing with empty DetailedTable."""
+        empty_response = {
+            "DetailedTable": {
+                "Columns": ["Avdelning", "% 30 dagar", "Antal avlidna"],
+                "Rows": [],
+            }
+        }
+        result = parse_report_data(empty_response, MORTALITY_FIELDS)
         assert result == {}
 
     def test_parse_mortality_data_missing_detailedtable(self):
         """Test parsing when DetailedTable is missing."""
-        invalid_response = {"SomeOtherKey": "value"}
-        result = parse_mortality_data(invalid_response)
+        result = parse_report_data({"SomeOtherKey": "value"}, MORTALITY_FIELDS)
         assert result == {}
+
+    def test_skips_sverige(self):
+        """Test that Sverige (national summary) row is skipped."""
+        response = {
+            "DetailedTable": {
+                "Columns": ["Avdelning", "% 30 dagar", "Antal avlidna"],
+                "Rows": [
+                    ["Sverige", "15,0", "500"],
+                    ["Hospital A", "12,5", "25"],
+                ],
+            }
+        }
+        result = parse_report_data(response, MORTALITY_FIELDS)
+        assert "Sverige" not in result
+        assert "Hospital A" in result
 
 
 class TestCareTimeDataParsing:
@@ -75,13 +103,11 @@ class TestCareTimeDataParsing:
 
     def test_parse_care_time_data_with_real_response(self, care_time_response):
         """Test parsing with real API response."""
-        result = parse_care_time_data(care_time_response)
+        result = parse_report_data(care_time_response, CARE_TIME_FIELDS)
 
-        # Check that we got data
         assert isinstance(result, dict)
         assert len(result) > 0
 
-        # Check structure of first hospital
         first_hospital = next(iter(result.values()))
         expected_keys = [
             "total_admissions",
@@ -96,7 +122,6 @@ class TestCareTimeDataParsing:
         for key in expected_keys:
             assert key in first_hospital
 
-        # Check data types
         assert isinstance(first_hospital["total_admissions"], int)
         assert isinstance(first_hospital["icu_avg_days"], float)
 
@@ -108,14 +133,20 @@ class TestTreatmentDataParsing:
         """Test treatment data parsing with mock data."""
         mock_response = {
             "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal vtf. med åtg.",
+                    "Total duration åtg.",
+                ],
                 "Rows": [
                     ["Hospital A", "50", "25", "150.5"],
                     ["Hospital B", "30", "15", "75.2"],
-                ]
+                ],
             }
         }
 
-        result = parse_treatment_data(mock_response, "invasive_vent")
+        result = parse_report_data(mock_response, INVASIVE_VENT_FIELDS)
 
         assert len(result) == 2
         assert result["Hospital A"]["invasive_vent_with_treatment"] == 25
@@ -127,14 +158,21 @@ class TestTreatmentDataParsing:
         """Test treatment occurrence data parsing with mock data."""
         mock_response = {
             "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal förekomster av åtg.",
+                    "Medelduration åtg.",
+                    "extra",
+                ],
                 "Rows": [
                     ["Hospital A", "221", "83", "68,4", "100"],
                     ["Hospital B", "116", "21", "27,9", "100"],
-                ]
+                ],
             }
         }
 
-        result = parse_treatment_occurrence_data(mock_response, "invasive_vent")
+        result = parse_report_data(mock_response, INVASIVE_VENT_OCC_FIELDS)
 
         assert len(result) == 2
         assert result["Hospital A"]["invasive_vent_occurrences"] == 83
@@ -142,18 +180,25 @@ class TestTreatmentDataParsing:
         assert result["Hospital B"]["invasive_vent_occurrences"] == 21
         assert result["Hospital B"]["invasive_vent_avg_duration"] == 27.9
 
-    def test_parse_treatment_occurrence_data_skips_sverige(self):
+    def test_parse_skips_sverige(self):
         """Test that Sverige (national summary) is skipped."""
         mock_response = {
             "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal förekomster av åtg.",
+                    "Medelduration åtg.",
+                    "extra",
+                ],
                 "Rows": [
                     ["Sverige", "1000", "200", "50,0", "100"],
                     ["Hospital A", "221", "83", "68,4", "100"],
-                ]
+                ],
             }
         }
 
-        result = parse_treatment_occurrence_data(mock_response, "crrt")
+        result = parse_report_data(mock_response, INVASIVE_VENT_OCC_FIELDS)
 
         assert len(result) == 1
         assert "Sverige" not in result
@@ -213,14 +258,20 @@ class TestReadmissionDataParsing:
         """Test readmission data parsing with mock data."""
         mock_response = {
             "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Andel Åter-in i %",
+                    "Antal Åter-in",
+                    "Antal indexvtf",
+                ],
                 "Rows": [
                     ["Hospital A", "5.2", "12", "230"],
                     ["Hospital B", "3.8", "8", "210"],
-                ]
+                ],
             }
         }
 
-        result = parse_readmission_data(mock_response)
+        result = parse_report_data(mock_response, READMISSION_FIELDS)
 
         assert len(result) == 2
         assert result["Hospital A"]["readmission_72h_pct"] == 5.2

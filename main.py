@@ -2,10 +2,9 @@ import requests
 import csv
 import click
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from datetime import date
-from typing import List, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional
 from collections import defaultdict
 
 
@@ -58,16 +57,29 @@ def last_available_month() -> YearMonth:
 
 
 @dataclass
-class Report:
-    """Describes one API report: how to fetch it, parse it, and what CSV fields it produces."""
+class Field:
+    """A single CSV output field, with its API source column name and description."""
 
-    report_name: str
-    parse: Callable[[Dict[str, Any]], Dict[str, Dict[str, Any]]]
-    field_defaults: Dict[str, Any]
+    name: str
+    description: str
+    column: str
+    parse_type: type
 
     @property
-    def fields(self) -> List[str]:
-        return list(self.field_defaults.keys())
+    def default(self) -> Any:
+        return 0 if self.parse_type is int else 0.0
+
+
+@dataclass
+class Report:
+    """Describes one API report and the CSV fields it produces."""
+
+    report_name: str
+    fields: List[Field]
+
+    @property
+    def field_defaults(self) -> Dict[str, Any]:
+        return {f.name: f.default for f in self.fields}
 
 
 def fetch_report_data(
@@ -100,197 +112,32 @@ def fetch_report_data(
         return {}
 
 
-def parse_mortality_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """Parse mortality data and return hospital -> metrics dict."""
-    if not data or "DetailedTable" not in data:
-        return {}
-
-    results = {}
-    for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
-        if hospital == "Sverige":  # Skip national summary
-            continue
-
-        percentage_str = row[1].replace(",", ".")
-        count_str = row[2]
-
-        try:
-            percentage = float(percentage_str) if percentage_str else 0.0
-            count = int(count_str) if count_str else 0
-
-            results[hospital] = {
-                "mortality_30day_pct": percentage,
-                "mortality_30day_count": count,
-            }
-        except (ValueError, IndexError):
-            continue
-
-    return results
-
-
-def parse_care_time_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """Parse comprehensive ICU care time data and return hospital -> metrics dict."""
-    if not data or "DetailedTable" not in data:
-        return {}
-
-    results = {}
-    for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
-        if hospital == "Sverige":  # Skip national summary
-            continue
-
-        try:
-            # Parse all ICU time fields from prod_vardtid-sum
-            total_admissions = int(row[1]) if row[1] else 0
-            total_care_days_str = row[2].replace(",", ".").replace("\u00a0", "")
-            total_care_days = float(total_care_days_str) if total_care_days_str else 0.0
-
-            avg_days_str = row[3].replace(",", ".").replace("\u00a0", "")
-            avg_days = float(avg_days_str) if avg_days_str else 0.0
-
-            sd_days_str = row[4].replace(",", ".").replace("\u00a0", "")
-            sd_days = float(sd_days_str) if sd_days_str else 0.0
-
-            median_days_str = row[5].replace(",", ".").replace("\u00a0", "")
-            median_days = float(median_days_str) if median_days_str else 0.0
-
-            p25_days_str = row[6].replace(",", ".").replace("\u00a0", "")
-            p25_days = float(p25_days_str) if p25_days_str else 0.0
-
-            p75_days_str = row[7].replace(",", ".").replace("\u00a0", "")
-            p75_days = float(p75_days_str) if p75_days_str else 0.0
-
-            max_days_str = row[8].replace(",", ".").replace("\u00a0", "")
-            max_days = float(max_days_str) if max_days_str else 0.0
-
-            results[hospital] = {
-                "total_admissions": total_admissions,
-                "icu_total_care_days": total_care_days,
-                "icu_avg_days": avg_days,
-                "icu_sd_days": sd_days,
-                "icu_median_days": median_days,
-                "icu_p25_days": p25_days,
-                "icu_p75_days": p75_days,
-                "icu_max_days": max_days,
-            }
-        except (ValueError, IndexError):
-            continue
-
-    return results
-
-
-def parse_average_data(
-    data: Dict[str, Any], metric_name: str
-) -> Dict[str, Dict[str, float]]:
-    """Parse average data and return hospital -> metrics dict."""
-    if not data or "DetailedTable" not in data:
-        return {}
-
-    results = {}
-    for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
-        if hospital == "Sverige":  # Skip national summary
-            continue
-
-        try:
-            # Column 3 is average duration for ventilation/treatment reports
-            avg_hours_str = row[3].replace(",", ".").replace("\u00a0", "")
-            avg_hours = float(avg_hours_str) if avg_hours_str else 0.0
-
-            results[hospital] = {metric_name: avg_hours}
-        except (ValueError, IndexError):
-            continue
-
-    return results
-
-
-def parse_treatment_data(
-    data: Dict[str, Any], treatment_prefix: str
-) -> Dict[str, Dict[str, float]]:
-    """Parse treatment data (invasive/non-invasive vent, CRRT) and return hospital -> metrics dict."""
-    if not data or "DetailedTable" not in data:
-        return {}
-
-    results = {}
-    for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
-        if hospital == "Sverige":  # Skip national summary
-            continue
-
-        try:
-            # Column 2: Antal vtf. med åtg. (Number with treatment)
-            with_treatment = int(row[2]) if row[2] else 0
-
-            # Column 3: Total duration åtg. (Total duration)
-            total_duration_str = row[3].replace(",", ".").replace("\u00a0", "")
-            total_duration = float(total_duration_str) if total_duration_str else 0.0
-
-            results[hospital] = {
-                f"{treatment_prefix}_with_treatment": with_treatment,
-                f"{treatment_prefix}_total_duration": total_duration,
-            }
-        except (ValueError, IndexError):
-            continue
-
-    return results
-
-
-def parse_treatment_occurrence_data(
-    data: Dict[str, Any], treatment_prefix: str
+def parse_report_data(
+    data: Dict[str, Any], fields: List[Field]
 ) -> Dict[str, Dict[str, Any]]:
-    """Parse treatment occurrence data (-5 reports) returning occurrence count and avg duration."""
+    """Generic parser: looks up columns by name and parses each field by its type."""
     if not data or "DetailedTable" not in data:
         return {}
 
+    columns = data["DetailedTable"].get("Columns", [])
+    col_index = {name: i for i, name in enumerate(columns)}
+
     results = {}
     for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
+        try:
+            hospital = row[col_index["Avdelning"]]
+        except (KeyError, IndexError):
+            continue
         if hospital == "Sverige":
             continue
-
         try:
-            # Column 2: Antal förekomster av åtg. (Number of treatment occurrences)
-            occurrences = int(row[2]) if row[2] else 0
-
-            # Column 3: Medelduration åtg. (Average duration per occurrence)
-            avg_duration_str = row[3].replace(",", ".").replace("\u00a0", "")
-            avg_duration = float(avg_duration_str) if avg_duration_str else 0.0
-
-            results[hospital] = {
-                f"{treatment_prefix}_occurrences": occurrences,
-                f"{treatment_prefix}_avg_duration": avg_duration,
-            }
-        except (ValueError, IndexError):
-            continue
-
-    return results
-
-
-def parse_readmission_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """Parse readmission data and return hospital -> metrics dict."""
-    if not data or "DetailedTable" not in data:
-        return {}
-
-    results = {}
-    for row in data["DetailedTable"]["Rows"]:
-        hospital = row[0]
-        if hospital == "Sverige":  # Skip national summary
-            continue
-
-        try:
-            # Parse readmission fields from kompl_aterin-index
-            readmission_pct_str = row[1].replace(",", ".").replace("\u00a0", "")
-            readmission_pct = float(readmission_pct_str) if readmission_pct_str else 0.0
-
-            readmission_count = int(row[2]) if row[2] else 0
-            index_admissions = int(row[3]) if row[3] else 0
-
-            results[hospital] = {
-                "readmission_72h_pct": readmission_pct,
-                "readmission_72h_count": readmission_count,
-                "readmission_72h_index_admissions": index_admissions,
-            }
-        except (ValueError, IndexError):
+            metrics = {}
+            for f in fields:
+                raw = row[col_index[f.column]]
+                cleaned = raw.replace(",", ".").replace("\u00a0", "")
+                metrics[f.name] = f.parse_type(cleaned) if cleaned else f.default
+            results[hospital] = metrics
+        except (ValueError, IndexError, KeyError):
             continue
 
     return results
@@ -299,77 +146,157 @@ def parse_readmission_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
 REPORTS: List[Report] = [
     Report(
         report_name="mort_mortalitet-30",
-        parse=parse_mortality_data,
-        field_defaults={"mortality_30day_pct": 0.0, "mortality_30day_count": 0},
+        fields=[
+            Field(
+                "mortality_30day_pct", "30-day mortality rate (%)", "% 30 dagar", float
+            ),
+            Field(
+                "mortality_30day_count", "Deaths within 30 days", "Antal avlidna", int
+            ),
+        ],
     ),
     Report(
         report_name="prod_vardtid-sum",
-        parse=parse_care_time_data,
-        field_defaults={
-            "total_admissions": 0,
-            "icu_total_care_days": 0.0,
-            "icu_avg_days": 0.0,
-            "icu_sd_days": 0.0,
-            "icu_median_days": 0.0,
-            "icu_p25_days": 0.0,
-            "icu_p75_days": 0.0,
-            "icu_max_days": 0.0,
-        },
+        fields=[
+            Field("total_admissions", "Total ICU admissions", "Tot antal vtf (n)", int),
+            Field(
+                "icu_total_care_days",
+                "Sum of all ICU care days",
+                "Summa (vårddygn)",
+                float,
+            ),
+            Field("icu_avg_days", "Mean ICU stay (days)", "Medel (vd)", float),
+            Field("icu_sd_days", "Std dev of ICU stay", "SD (vd)", float),
+            Field("icu_median_days", "Median ICU stay", "Median (vd)", float),
+            Field("icu_p25_days", "25th percentile of ICU stay", "p25", float),
+            Field("icu_p75_days", "75th percentile of ICU stay", "p75", float),
+            Field("icu_max_days", "Longest ICU stay", "Max (vd)", float),
+        ],
     ),
     Report(
         report_name="atgA05-4",
-        parse=partial(parse_treatment_data, treatment_prefix="invasive_vent"),
-        field_defaults={
-            "invasive_vent_with_treatment": 0,
-            "invasive_vent_total_duration": 0.0,
-        },
+        fields=[
+            Field(
+                "invasive_vent_with_treatment",
+                "Patients with invasive ventilation",
+                "Antal vtf. med åtg.",
+                int,
+            ),
+            Field(
+                "invasive_vent_total_duration",
+                "Total hours across all patients",
+                "Total duration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="atgA05-5",
-        parse=partial(
-            parse_treatment_occurrence_data, treatment_prefix="invasive_vent"
-        ),
-        field_defaults={
-            "invasive_vent_occurrences": 0,
-            "invasive_vent_avg_duration": 0.0,
-        },
+        fields=[
+            Field(
+                "invasive_vent_occurrences",
+                "Number of ventilation episodes",
+                "Antal förekomster av åtg.",
+                int,
+            ),
+            Field(
+                "invasive_vent_avg_duration",
+                "Mean hours per episode",
+                "Medelduration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="atgA07-4",
-        parse=partial(parse_treatment_data, treatment_prefix="noninvasive_vent"),
-        field_defaults={
-            "noninvasive_vent_with_treatment": 0,
-            "noninvasive_vent_total_duration": 0.0,
-        },
+        fields=[
+            Field(
+                "noninvasive_vent_with_treatment",
+                "Patients with non-invasive ventilation",
+                "Antal vtf. med åtg.",
+                int,
+            ),
+            Field(
+                "noninvasive_vent_total_duration",
+                "Total hours across all patients",
+                "Total duration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="atgA07-5",
-        parse=partial(
-            parse_treatment_occurrence_data, treatment_prefix="noninvasive_vent"
-        ),
-        field_defaults={
-            "noninvasive_vent_occurrences": 0,
-            "noninvasive_vent_avg_duration": 0.0,
-        },
+        fields=[
+            Field(
+                "noninvasive_vent_occurrences",
+                "Number of ventilation episodes",
+                "Antal förekomster av åtg.",
+                int,
+            ),
+            Field(
+                "noninvasive_vent_avg_duration",
+                "Mean hours per episode",
+                "Medelduration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="atgD012-4",
-        parse=partial(parse_treatment_data, treatment_prefix="crrt"),
-        field_defaults={"crrt_with_treatment": 0, "crrt_total_duration": 0.0},
+        fields=[
+            Field(
+                "crrt_with_treatment",
+                "Patients who received CRRT",
+                "Antal vtf. med åtg.",
+                int,
+            ),
+            Field(
+                "crrt_total_duration",
+                "Total CRRT hours across all patients",
+                "Total duration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="atgD012-5",
-        parse=partial(parse_treatment_occurrence_data, treatment_prefix="crrt"),
-        field_defaults={"crrt_occurrences": 0, "crrt_avg_duration": 0.0},
+        fields=[
+            Field(
+                "crrt_occurrences",
+                "Number of CRRT episodes",
+                "Antal förekomster av åtg.",
+                int,
+            ),
+            Field(
+                "crrt_avg_duration",
+                "Mean hours per episode",
+                "Medelduration åtg.",
+                float,
+            ),
+        ],
     ),
     Report(
         report_name="kompl_aterin-index",
-        parse=parse_readmission_data,
-        field_defaults={
-            "readmission_72h_pct": 0.0,
-            "readmission_72h_count": 0,
-            "readmission_72h_index_admissions": 0,
-        },
+        fields=[
+            Field(
+                "readmission_72h_pct",
+                "72-hour readmission rate (%)",
+                "Andel Åter-in i %",
+                float,
+            ),
+            Field(
+                "readmission_72h_count",
+                "Readmissions within 72 hours",
+                "Antal Åter-in",
+                int,
+            ),
+            Field(
+                "readmission_72h_index_admissions",
+                "Index admissions",
+                "Antal indexvtf",
+                int,
+            ),
+        ],
     ),
 ]
 
@@ -404,7 +331,7 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
     hospital_data: Dict[str, Dict[str, Any]] = defaultdict(dict)
     for report in REPORTS:
         response = fetch_report_data(report.report_name, start_date, end_date)
-        for hospital, metrics in report.parse(response).items():
+        for hospital, metrics in parse_report_data(response, report.fields).items():
             hospital_data[hospital].update(metrics)
 
     return dict(hospital_data)
@@ -638,7 +565,7 @@ def append_to_csv(filename: Path, new_data: List[Dict[str, Any]]) -> None:
     file_exists = filename.exists()
 
     fieldnames = ["hospital", "year", "month"] + [
-        f for report in REPORTS for f in report.fields
+        f.name for report in REPORTS for f in report.fields
     ]
 
     if file_exists:
@@ -684,7 +611,7 @@ def export_to_csv(data: List[Dict[str, Any]], filename: Path) -> None:
         return
 
     fieldnames = ["hospital", "year", "month"] + [
-        f for report in REPORTS for f in report.fields
+        f.name for report in REPORTS for f in report.fields
     ]
 
     with open(filename, "w", newline="", encoding="utf-8") as csvfile:
@@ -695,6 +622,24 @@ def export_to_csv(data: List[Dict[str, Any]], filename: Path) -> None:
             writer.writerow(row)
 
     print(f"Data exported to {filename} ({len(data)} records)")
+
+
+def _build_help() -> str:
+    """Generate the --help text from Field descriptions."""
+    intro = (
+        "ICU Registry Data Collection Tool\n\n"
+        "Default behavior: Incrementally fetch missing data from latest CSV date to "
+        "current date. Use --from/--to to specify a range. Use --overwrite to re-fetch "
+        "existing months.\n\n"
+        "\b\nCSV fields emitted:\n  hospital, year, month"
+    )
+    sections = []
+    for report in REPORTS:
+        block = "\b\n" + "\n".join(
+            f"  {f.name:<38} {f.description}" for f in report.fields
+        )
+        sections.append(block)
+    return intro + "\n\n" + "\n\n".join(sections)
 
 
 def determine_months_to_fetch(
@@ -764,7 +709,7 @@ def determine_months_to_fetch(
     return candidates
 
 
-@click.command()
+@click.command(help=_build_help())
 @click.option(
     "--from", "from_month", type=YEAR_MONTH, default=None, help="Start month (YYYY-MM)"
 )
@@ -786,52 +731,6 @@ def main(
     overwrite: bool,
     output: Path,
 ):
-    """ICU Registry Data Collection Tool
-
-    Default behavior: Incrementally fetch missing data from latest CSV date to current date.
-    Use --from/--to to specify a range. Use --overwrite to re-fetch existing months.
-
-    \b
-    CSV fields emitted:
-      hospital, year, month
-
-    \b
-      mortality_30day_pct      30-day mortality rate (%)
-      mortality_30day_count    Deaths within 30 days
-
-    \b
-      total_admissions         Total ICU admissions
-      icu_total_care_days      Sum of all ICU care days
-      icu_avg_days             Mean ICU stay (days)
-      icu_sd_days              Std dev of ICU stay
-      icu_median_days          Median ICU stay
-      icu_p25_days             25th percentile of ICU stay
-      icu_p75_days             75th percentile of ICU stay
-      icu_max_days             Longest ICU stay
-
-    \b
-      invasive_vent_with_treatment  Patients with invasive ventilation
-      invasive_vent_total_duration  Total hours across all patients
-      invasive_vent_occurrences     Number of ventilation episodes
-      invasive_vent_avg_duration    Mean hours per episode
-
-    \b
-      noninvasive_vent_with_treatment  Patients with non-invasive ventilation
-      noninvasive_vent_total_duration  Total hours across all patients
-      noninvasive_vent_occurrences     Number of ventilation episodes
-      noninvasive_vent_avg_duration    Mean hours per episode
-
-    \b
-      crrt_with_treatment   Patients who received CRRT
-      crrt_total_duration   Total CRRT hours across all patients
-      crrt_occurrences      Number of CRRT episodes
-      crrt_avg_duration     Mean hours per episode
-
-    \b
-      readmission_72h_pct               72-hour readmission rate (%)
-      readmission_72h_count             Readmissions within 72 hours
-      readmission_72h_index_admissions  Index admissions
-    """
 
     months_to_fetch = determine_months_to_fetch(from_month, to_month, overwrite, output)
     if not months_to_fetch:

@@ -300,23 +300,50 @@ class TestAPIIntegration:
         # Mock all API endpoints
         api_url = "https://portal.icuregswe.org/utdata/api/reports/generateHighChart"
 
-        # Mock all endpoints - simplified approach
-        treatment_response = {
-            "DetailedTable": {"Rows": [["Hospital A", "50", "25", "150.5"]]}
+        treatment_4_response = {
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal vtf. med åtg.",
+                    "Total duration åtg.",
+                ],
+                "Rows": [["Hospital A", "50", "25", "150.5"]],
+            }
         }
-
+        treatment_5_response = {
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Antal vårdtillfällen",
+                    "Antal förekomster av åtg.",
+                    "Medelduration åtg.",
+                ],
+                "Rows": [["Hospital A", "50", "30", "68,4"]],
+            }
+        }
         readmission_response = {
-            "DetailedTable": {"Rows": [["Hospital A", "5.2", "12", "230"]]}
+            "DetailedTable": {
+                "Columns": [
+                    "Avdelning",
+                    "Andel Åter-in i %",
+                    "Antal Åter-in",
+                    "Antal indexvtf",
+                ],
+                "Rows": [["Hospital A", "5.2", "12", "230"]],
+            }
         }
 
-        # Add multiple responses in order they'll be called
         responses.add(
             responses.POST, api_url, json=mortality_data
         )  # mort_mortalitet-30
         responses.add(responses.POST, api_url, json=care_time_data)  # prod_vardtid-sum
-        responses.add(responses.POST, api_url, json=treatment_response)  # atgA05-4
-        responses.add(responses.POST, api_url, json=treatment_response)  # atgA07-4
-        responses.add(responses.POST, api_url, json=treatment_response)  # atgD012-5
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgA05-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgA05-5
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgA07-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgA07-5
+        responses.add(responses.POST, api_url, json=treatment_4_response)  # atgD012-4
+        responses.add(responses.POST, api_url, json=treatment_5_response)  # atgD012-5
         responses.add(
             responses.POST, api_url, json=readmission_response
         )  # kompl_aterin-index
