@@ -357,7 +357,7 @@ class TestDetermineMonthsToFetchOverwrite:
                 from_month=YearMonth(2024, 1),
                 to_month=YearMonth(2024, 12),
                 overwrite=True,
-                output="",
+                output=Path(),
             )
 
         assert result == [YearMonth(2024, m) for m in range(1, 13)]
@@ -371,7 +371,7 @@ class TestDetermineMonthsToFetchOverwrite:
                 from_month=YearMonth(2024, 2),
                 to_month=YearMonth(2024, 2),
                 overwrite=True,
-                output="",
+                output=Path(),
             )
 
         assert result == [YearMonth(2024, 2)]
@@ -385,7 +385,7 @@ class TestDetermineMonthsToFetchOverwrite:
                 from_month=YearMonth(2025, 1),
                 to_month=YearMonth(2025, 12),
                 overwrite=True,
-                output="",
+                output=Path(),
             )
 
         assert result == [YearMonth(2025, 1), YearMonth(2025, 2)]
@@ -399,7 +399,7 @@ class TestDetermineMonthsToFetchOverwrite:
                 from_month=YearMonth(2025, 1),
                 to_month=YearMonth(2025, 12),
                 overwrite=True,
-                output="",
+                output=Path(),
             )
         assert result == []
 

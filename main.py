@@ -2,9 +2,10 @@ import requests
 import csv
 import click
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from datetime import date
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 from collections import defaultdict
 
 
@@ -54,6 +55,19 @@ def last_available_month() -> YearMonth:
     if today.month == 1:
         return YearMonth(today.year - 1, 12)
     return YearMonth(today.year, today.month - 1)
+
+
+@dataclass
+class Report:
+    """Describes one API report: how to fetch it, parse it, and what CSV fields it produces."""
+
+    report_name: str
+    parse: Callable[[Dict[str, Any]], Dict[str, Dict[str, Any]]]
+    field_defaults: Dict[str, Any]
+
+    @property
+    def fields(self) -> List[str]:
+        return list(self.field_defaults.keys())
 
 
 def fetch_report_data(
@@ -282,6 +296,84 @@ def parse_readmission_data(data: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     return results
 
 
+REPORTS: List[Report] = [
+    Report(
+        report_name="mort_mortalitet-30",
+        parse=parse_mortality_data,
+        field_defaults={"mortality_30day_pct": 0.0, "mortality_30day_count": 0},
+    ),
+    Report(
+        report_name="prod_vardtid-sum",
+        parse=parse_care_time_data,
+        field_defaults={
+            "total_admissions": 0,
+            "icu_total_care_days": 0.0,
+            "icu_avg_days": 0.0,
+            "icu_sd_days": 0.0,
+            "icu_median_days": 0.0,
+            "icu_p25_days": 0.0,
+            "icu_p75_days": 0.0,
+            "icu_max_days": 0.0,
+        },
+    ),
+    Report(
+        report_name="atgA05-4",
+        parse=partial(parse_treatment_data, treatment_prefix="invasive_vent"),
+        field_defaults={
+            "invasive_vent_with_treatment": 0,
+            "invasive_vent_total_duration": 0.0,
+        },
+    ),
+    Report(
+        report_name="atgA05-5",
+        parse=partial(
+            parse_treatment_occurrence_data, treatment_prefix="invasive_vent"
+        ),
+        field_defaults={
+            "invasive_vent_occurrences": 0,
+            "invasive_vent_avg_duration": 0.0,
+        },
+    ),
+    Report(
+        report_name="atgA07-4",
+        parse=partial(parse_treatment_data, treatment_prefix="noninvasive_vent"),
+        field_defaults={
+            "noninvasive_vent_with_treatment": 0,
+            "noninvasive_vent_total_duration": 0.0,
+        },
+    ),
+    Report(
+        report_name="atgA07-5",
+        parse=partial(
+            parse_treatment_occurrence_data, treatment_prefix="noninvasive_vent"
+        ),
+        field_defaults={
+            "noninvasive_vent_occurrences": 0,
+            "noninvasive_vent_avg_duration": 0.0,
+        },
+    ),
+    Report(
+        report_name="atgD012-4",
+        parse=partial(parse_treatment_data, treatment_prefix="crrt"),
+        field_defaults={"crrt_with_treatment": 0, "crrt_total_duration": 0.0},
+    ),
+    Report(
+        report_name="atgD012-5",
+        parse=partial(parse_treatment_occurrence_data, treatment_prefix="crrt"),
+        field_defaults={"crrt_occurrences": 0, "crrt_avg_duration": 0.0},
+    ),
+    Report(
+        report_name="kompl_aterin-index",
+        parse=parse_readmission_data,
+        field_defaults={
+            "readmission_72h_pct": 0.0,
+            "readmission_72h_count": 0,
+            "readmission_72h_index_admissions": 0,
+        },
+    ),
+]
+
+
 def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
     """Fetch all report data for a specific month and return combined hospital data."""
     start_date = f"{year}-{month:02d}-01"
@@ -309,68 +401,11 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
 
     print(f"Fetching data for {year}-{month:02d} ({start_date} to {end_date})")
 
-    # Initialize combined data structure
-    hospital_data = defaultdict(dict)
-
-    # Fetch mortality data
-    mortality_response = fetch_report_data("mort_mortalitet-30", start_date, end_date)
-    mortality_data = parse_mortality_data(mortality_response)
-    for hospital, metrics in mortality_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch care time data
-    care_time_response = fetch_report_data("prod_vardtid-sum", start_date, end_date)
-    care_time_data = parse_care_time_data(care_time_response)
-    for hospital, metrics in care_time_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch invasive ventilation data
-    invasive_vent_response = fetch_report_data("atgA05-4", start_date, end_date)
-    invasive_vent_data = parse_treatment_data(invasive_vent_response, "invasive_vent")
-    for hospital, metrics in invasive_vent_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch non-invasive ventilation data
-    noninvasive_vent_response = fetch_report_data("atgA07-4", start_date, end_date)
-    noninvasive_vent_data = parse_treatment_data(
-        noninvasive_vent_response, "noninvasive_vent"
-    )
-    for hospital, metrics in noninvasive_vent_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch CRRT data
-    crrt_response = fetch_report_data("atgD012-4", start_date, end_date)
-    crrt_data = parse_treatment_data(crrt_response, "crrt")
-    for hospital, metrics in crrt_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch invasive ventilation occurrence data
-    invasive_vent_occ_response = fetch_report_data("atgA05-5", start_date, end_date)
-    invasive_vent_occ_data = parse_treatment_occurrence_data(
-        invasive_vent_occ_response, "invasive_vent"
-    )
-    for hospital, metrics in invasive_vent_occ_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch non-invasive ventilation occurrence data
-    noninvasive_vent_occ_response = fetch_report_data("atgA07-5", start_date, end_date)
-    noninvasive_vent_occ_data = parse_treatment_occurrence_data(
-        noninvasive_vent_occ_response, "noninvasive_vent"
-    )
-    for hospital, metrics in noninvasive_vent_occ_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch CRRT occurrence data
-    crrt_occ_response = fetch_report_data("atgD012-5", start_date, end_date)
-    crrt_occ_data = parse_treatment_occurrence_data(crrt_occ_response, "crrt")
-    for hospital, metrics in crrt_occ_data.items():
-        hospital_data[hospital].update(metrics)
-
-    # Fetch readmission data
-    readmission_response = fetch_report_data("kompl_aterin-index", start_date, end_date)
-    readmission_data = parse_readmission_data(readmission_response)
-    for hospital, metrics in readmission_data.items():
-        hospital_data[hospital].update(metrics)
+    hospital_data: Dict[str, Dict[str, Any]] = defaultdict(dict)
+    for report in REPORTS:
+        response = fetch_report_data(report.report_name, start_date, end_date)
+        for hospital, metrics in report.parse(response).items():
+            hospital_data[hospital].update(metrics)
 
     return dict(hospital_data)
 
@@ -461,8 +496,8 @@ def is_data_all_zeros(records: List[Dict[str, Any]]) -> bool:
     zero_values = 0
 
     for record in records:
-        for field in numeric_fields:
-            value = record.get(field, 0)
+        for fname in numeric_fields:
+            value = record.get(fname, 0)
             if isinstance(value, (int, float)):
                 total_values += 1
                 if value == 0.0 or value == 0:
@@ -602,41 +637,8 @@ def append_to_csv(filename: Path, new_data: List[Dict[str, Any]]) -> None:
     # Check if file exists and has data
     file_exists = filename.exists()
 
-    fieldnames = [
-        "hospital",
-        "year",
-        "month",
-        # Mortality fields
-        "mortality_30day_pct",
-        "mortality_30day_count",
-        # ICU time fields
-        "total_admissions",
-        "icu_total_care_days",
-        "icu_avg_days",
-        "icu_sd_days",
-        "icu_median_days",
-        "icu_p25_days",
-        "icu_p75_days",
-        "icu_max_days",
-        # Invasive ventilation fields
-        "invasive_vent_with_treatment",
-        "invasive_vent_total_duration",
-        "invasive_vent_occurrences",
-        "invasive_vent_avg_duration",
-        # Non-invasive ventilation fields
-        "noninvasive_vent_with_treatment",
-        "noninvasive_vent_total_duration",
-        "noninvasive_vent_occurrences",
-        "noninvasive_vent_avg_duration",
-        # CRRT fields
-        "crrt_with_treatment",
-        "crrt_total_duration",
-        "crrt_occurrences",
-        "crrt_avg_duration",
-        # Readmission fields
-        "readmission_72h_pct",
-        "readmission_72h_count",
-        "readmission_72h_index_admissions",
+    fieldnames = ["hospital", "year", "month"] + [
+        f for report in REPORTS for f in report.fields
     ]
 
     if file_exists:
@@ -662,61 +664,14 @@ def collect_specific_months_data(
         month_data = fetch_month_data(year, month)
 
         for hospital, metrics in month_data.items():
-            record = {
+            record: Dict[str, Any] = {
                 "hospital": hospital,
                 "year": year,
                 "month": month,
-                # Mortality fields
-                "mortality_30day_pct": metrics.get("mortality_30day_pct", 0.0),
-                "mortality_30day_count": metrics.get("mortality_30day_count", 0),
-                # ICU time fields
-                "total_admissions": metrics.get("total_admissions", 0),
-                "icu_total_care_days": metrics.get("icu_total_care_days", 0.0),
-                "icu_avg_days": metrics.get("icu_avg_days", 0.0),
-                "icu_sd_days": metrics.get("icu_sd_days", 0.0),
-                "icu_median_days": metrics.get("icu_median_days", 0.0),
-                "icu_p25_days": metrics.get("icu_p25_days", 0.0),
-                "icu_p75_days": metrics.get("icu_p75_days", 0.0),
-                "icu_max_days": metrics.get("icu_max_days", 0.0),
-                # Invasive ventilation fields
-                "invasive_vent_with_treatment": metrics.get(
-                    "invasive_vent_with_treatment", 0
-                ),
-                "invasive_vent_total_duration": metrics.get(
-                    "invasive_vent_total_duration", 0.0
-                ),
-                # Non-invasive ventilation fields
-                "noninvasive_vent_with_treatment": metrics.get(
-                    "noninvasive_vent_with_treatment", 0
-                ),
-                "noninvasive_vent_total_duration": metrics.get(
-                    "noninvasive_vent_total_duration", 0.0
-                ),
-                # CRRT fields
-                "crrt_with_treatment": metrics.get("crrt_with_treatment", 0),
-                "crrt_total_duration": metrics.get("crrt_total_duration", 0.0),
-                # Treatment occurrence fields
-                "invasive_vent_occurrences": metrics.get(
-                    "invasive_vent_occurrences", 0
-                ),
-                "invasive_vent_avg_duration": metrics.get(
-                    "invasive_vent_avg_duration", 0.0
-                ),
-                "noninvasive_vent_occurrences": metrics.get(
-                    "noninvasive_vent_occurrences", 0
-                ),
-                "noninvasive_vent_avg_duration": metrics.get(
-                    "noninvasive_vent_avg_duration", 0.0
-                ),
-                "crrt_occurrences": metrics.get("crrt_occurrences", 0),
-                "crrt_avg_duration": metrics.get("crrt_avg_duration", 0.0),
-                # Readmission fields
-                "readmission_72h_pct": metrics.get("readmission_72h_pct", 0.0),
-                "readmission_72h_count": metrics.get("readmission_72h_count", 0),
-                "readmission_72h_index_admissions": metrics.get(
-                    "readmission_72h_index_admissions", 0
-                ),
             }
+            for report in REPORTS:
+                for f, default in report.field_defaults.items():
+                    record[f] = metrics.get(f, default)
             all_records.append(record)
 
     return all_records
@@ -728,41 +683,8 @@ def export_to_csv(data: List[Dict[str, Any]], filename: Path) -> None:
         print("No data to export")
         return
 
-    fieldnames = [
-        "hospital",
-        "year",
-        "month",
-        # Mortality fields
-        "mortality_30day_pct",
-        "mortality_30day_count",
-        # ICU time fields
-        "total_admissions",
-        "icu_total_care_days",
-        "icu_avg_days",
-        "icu_sd_days",
-        "icu_median_days",
-        "icu_p25_days",
-        "icu_p75_days",
-        "icu_max_days",
-        # Invasive ventilation fields
-        "invasive_vent_with_treatment",
-        "invasive_vent_total_duration",
-        "invasive_vent_occurrences",
-        "invasive_vent_avg_duration",
-        # Non-invasive ventilation fields
-        "noninvasive_vent_with_treatment",
-        "noninvasive_vent_total_duration",
-        "noninvasive_vent_occurrences",
-        "noninvasive_vent_avg_duration",
-        # CRRT fields
-        "crrt_with_treatment",
-        "crrt_total_duration",
-        "crrt_occurrences",
-        "crrt_avg_duration",
-        # Readmission fields
-        "readmission_72h_pct",
-        "readmission_72h_count",
-        "readmission_72h_index_admissions",
+    fieldnames = ["hospital", "year", "month"] + [
+        f for report in REPORTS for f in report.fields
     ]
 
     with open(filename, "w", newline="", encoding="utf-8") as csvfile:
@@ -916,7 +838,7 @@ def main(
         return
 
     click.echo(
-        f"This will make {len(months_to_fetch) * 9} API calls ({len(months_to_fetch)} months × 9 report types)"
+        f"This will make {len(months_to_fetch) * len(REPORTS)} API calls ({len(months_to_fetch)} months × {len(REPORTS)} report types)"
     )
 
     data = collect_specific_months_data(months_to_fetch)
