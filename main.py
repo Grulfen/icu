@@ -309,7 +309,7 @@ def fetch_month_data(year: int, month: int) -> Dict[str, Dict[str, float]]:
         hospital_data[hospital].update(metrics)
 
     # Fetch CRRT data
-    crrt_response = fetch_report_data("atgD012-5", start_date, end_date)
+    crrt_response = fetch_report_data("atgD012-4", start_date, end_date)
     crrt_data = parse_treatment_data(crrt_response, "crrt")
     for hospital, metrics in crrt_data.items():
         hospital_data[hospital].update(metrics)
